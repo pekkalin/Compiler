@@ -1,0 +1,198 @@
+#include "tokenizer.h"
+#include <regex.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+
+#define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
+
+struct Rule {
+    TokenType type;
+    char *pattern;
+    regex_t re;
+};
+
+static struct Rule RULES[] = {{TOK_WHITESPACE, "^[ \t]+", {0}},
+                              {TOK_NEWLINE, "^\n+", {0}},
+                              {TOK_COMMENT, "^(//|#)[^\n]*", {0}},
+                              {TOK_VAR, "^var", {0}},
+                              {TOK_IF, "^if", {0}},
+                              {TOK_ELSE, "^else", {0}},
+                              {TOK_DO, "^do", {0}},
+                              {TOK_WHILE, "^while", {0}},
+                              {TOK_THEN, "^then", {0}},
+                              {TOK_OR, "^or", {0}},
+                              {TOK_AND, "^and", {0}},
+                              {TOK_BOOL_LITERAL, "^(true|false)", {0}},
+                              {TOK_TYPE, "^(Int|Bool|Unit)", {0}},
+                              {TOK_INT_LITERAL, "^[0-9]+", {0}},
+                              {TOK_PLUS, "^\\+", {0}},
+                              {TOK_MINUS, "^-", {0}},
+                              {TOK_STAR, "^\\*", {0}},
+                              {TOK_SLASH, "^/", {0}},
+                              {TOK_MOD, "^%", {0}},
+                              {TOK_ASSIGN, "^=", {0}},
+                              {TOK_EQ, "^==", {0}},
+                              {TOK_NEQ, "^!=", {0}},
+                              {TOK_LTE, "^<=", {0}},
+                              {TOK_GTE, "^>=", {0}},
+                              {TOK_LT, "^<", {0}},
+                              {TOK_GT, "^>", {0}},
+                              {TOK_LPAREN, "^\\(", {0}},   // (
+                              {TOK_RPAREN, "^\\)", {0}},   // )
+                              {TOK_LBRACE, "^\\{", {0}},   // {
+                              {TOK_RBRACE, "^\\}", {0}},   // }
+                              {TOK_LBRACKET, "^\\[", {0}}, // [
+                              {TOK_RBRACKET, "^\\]", {0}}, // ]
+                              {TOK_SEMICOLON, "^;", {0}},  // ;
+                              {TOK_COMMA, "^,", {0}},      // ,
+                              {TOK_COLON, "^:", {0}},      // :
+                              {TOK_DOT, "^\\.", {0}},      // .
+                              {TOK_IDENTIFIER, "^[A-Za-z_][A-Za-z0-9_]*", {0}}};
+
+static const size_t N_RULES = COUNT_OF(RULES);
+
+static int token_array_push(TokenArray *arr, Token tok) {
+    if (arr->size == arr->capacity) {
+        size_t newcap = arr->capacity == 0 ? 8 : arr->capacity * 2;
+        Token *newdata = realloc(arr->data, newcap * sizeof(Token));
+
+        if (!newdata)
+            return 1;
+
+        arr->data = newdata;
+        arr->capacity = newcap;
+    }
+
+    arr->data[arr->size++] = tok;
+
+    return 0;
+}
+
+static int rules_init(void) {
+    for (size_t i = 0; i < N_RULES; i++) {
+        int rc = regcomp(&RULES[i].re, RULES[i].pattern, REG_EXTENDED);
+
+        if (rc != 0) {
+            char buf[256];
+            regerror(rc, &RULES[i].re, buf, sizeof buf);
+            fprintf(stderr, "regcomp failed for %d: %s\n", RULES[i].type, buf);
+
+            return rc;
+        }
+    }
+
+    return 0;
+}
+
+static void rules_free(void) {
+    for (size_t i = 0; i < N_RULES; i++)
+        regfree(&RULES[i].re);
+}
+
+static void token_free(Token *t) {
+    free(t->value);
+    t->value = NULL;
+}
+
+void token_array_free(TokenArray *arr) {
+    for (size_t i = 0; i < arr->size; i++) {
+        free(arr->data[i].value);
+    }
+
+    free(arr->data);
+}
+
+static void advance_loc(Loc *loc, const char *from, size_t len) {
+    for (size_t i = 0; i < len; i++) {
+        if (from[i] == '\n') {
+            loc->ln++;
+            loc->col = 1;
+        } else {
+            loc->col++;
+        }
+    }
+}
+
+/* Hae seuraava varsinainen tokeni; palauttaa 0 jos ok, 1 jos loppu/virhe */
+int next_token(const char **p_inout, Loc *loc_inout, Token *out) {
+    const char *p = *p_inout;
+    Loc loc = *loc_inout;
+
+    regmatch_t m;
+
+    for (;;) {
+        if (*p == '\0')
+            return 1;
+
+        int matched = 0;
+
+        for (size_t i = 0; i < N_RULES; i++) {
+            if (regexec(&RULES[i].re, p, 1, &m, 0) == 0 && m.rm_so == 0) {
+                int len = m.rm_eo - m.rm_so;
+
+                if (RULES[i].type == TOK_WHITESPACE || RULES[i].type == TOK_NEWLINE ||
+                    RULES[i].type == TOK_COMMENT) {
+                    advance_loc(&loc, p, (size_t) len);
+                    p += len;
+                    matched = 1;
+                    break;
+                }
+
+                out->loc = loc;
+                out->type = RULES[i].type;
+                // out->value = dup_n(p, (size_t)len);
+                out->value = strndup(p, (size_t) len);
+                if (NULL == out->value)
+                    return 1; // malloc epäonnistui
+
+                advance_loc(&loc, p, (size_t) len);
+                p += len;
+
+                *p_inout = p;
+                *loc_inout = loc;
+                return 0;
+            }
+        }
+
+        if (!matched) {
+            out->loc = loc;
+            out->name = "UNKNOWN";
+            out->type = TOK_UNKNOWN;
+            out->value = strndup(p, 1);
+
+            if (NULL == out->value) {
+                return 1;
+            }
+
+            advance_loc(&loc, p, 1);
+            p += 1;
+
+            *p_inout = p;
+            *loc_inout = loc;
+            return 0;
+        }
+    }
+}
+
+int tokenize(const char *code, TokenArray *tokens) {
+    if (rules_init() != 0)
+        return 1;
+
+    *tokens = (TokenArray) {0};
+    Token tok = {0};
+    const char *p = code;
+    Loc loc = {.ln = 1, .col = 1};
+
+    while (next_token(&p, &loc, &tok) != 1) {
+        if (token_array_push(tokens, tok) != 0) {
+            token_free(&tok);
+            rules_free();
+            return 1;
+        }
+    }
+
+    rules_free();
+
+    return 0;
+}

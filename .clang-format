@@ -1,0 +1,35 @@
+# .clang-format — C-projekti
+BasedOnStyle: LLVM
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 100 # 0 = ei rajoitusta, 100 on usein sopiva
+
+# Aaltosulut: K&R / Attach (int f() { ... })
+BreakBeforeBraces: Attach
+
+# Lyhyet yhden rivin jutut pois siisteyden vuoksi
+AllowShortIfStatementsOnASingleLine: false
+AllowShortLoopsOnASingleLine: false
+AllowShortFunctionsOnASingleLine: None
+AllowShortCaseLabelsOnASingleLine: false
+AlwaysBreakAfterControlStatementKeywords: true
+
+# Osoitin- ja cast-tyyli
+PointerAlignment: Right # "int *p" → "*" tyyppiin kiinni
+DerivePointerAlignment: false
+SpaceAfterCStyleCast: true # (int) x → väli castin jälkeen
+
+# Rivitys ja pakkaus
+BinPackArguments: false
+BinPackParameters: false
+AlignAfterOpenBracket: Align
+AlignConsecutiveDeclarations: false
+AllowShortEnumsOnASingleLine: false
+
+# Includejen järjestys
+SortIncludes: false # säilytä käsin tehty järjestys
+IncludeBlocks: Preserve
+
+# Switch-caset sisennettyinä
+IndentCaseLabels: true

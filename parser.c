@@ -1,0 +1,524 @@
+#include "parser.h"
+#include <stdio.h>
+#include <stddef.h>
+#include <string.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include "ast.h"
+#include "util.h"
+
+static Token *peek(const TokenArray *tokens, size_t pos, size_t offset) {
+    size_t i = pos + offset;
+
+    if (i >= tokens->size) {
+        return NULL;
+    }
+
+    return &tokens->data[i];
+}
+
+static Token *consume(const TokenArray *tokens, size_t *ppos) {
+    if (*ppos >= tokens->size) {
+        return NULL;
+    }
+
+    Token *t = peek(tokens, *ppos, 0);
+
+    (*ppos)++;
+
+    return t;
+}
+
+int get_binding_power(TokenType type) {
+    switch (type) {
+        case TOK_OR:
+            return 30;
+        case TOK_AND:
+            return 30;
+        case TOK_EQ:
+            return 40;
+        case TOK_NEQ:
+            return 40;
+        case TOK_LT:
+            return 50;
+        case TOK_GT:
+            return 50;
+        case TOK_LTE:
+            return 50;
+        case TOK_GTE:
+            return 50;
+        case TOK_PLUS:
+            return 60;
+        case TOK_MINUS:
+            return 60;
+        case TOK_STAR:
+            return 70;
+        case TOK_SLASH:
+            return 70;
+        case TOK_MOD:
+            return 70;
+        case TOK_COMMA:
+            return 0;
+        default:
+            return 0;
+    }
+}
+
+static Expression *parse_expression(const TokenArray *tokens, size_t *ppos, int bp);
+
+static Expression *create_expression() {
+    Expression *expr = calloc(1, sizeof(Expression));
+
+    return expr;
+}
+
+static Expression *create_int_literal(char *value) {
+    Expression *expr = create_expression();
+    Literal *lit = calloc(1, sizeof(Literal));
+    lit->kind = LIT_INT;
+    lit->value.i = atoi(value);
+    expr->kind = EXPR_LITERAL;
+    expr->as.lit = lit;
+
+    return expr;
+}
+
+static Expression *create_identifier(char *value) {
+    Expression *expr = create_expression();
+    Identifier *ident = calloc(1, sizeof(Identifier));
+    ident->name = value;
+    expr->kind = EXPR_IDENTIFIER;
+    expr->as.ident = ident;
+
+    return expr;
+}
+
+static Expression *create_binary_op(Expression *left, char *op, Expression *right) {
+    Expression *expr = create_expression();
+    BinaryOp *bop = calloc(1, sizeof(BinaryOp));
+    bop->left = left;
+    bop->right = right;
+    bop->op = op;
+    expr->kind = EXPR_BINARY;
+    expr->as.binop = bop;
+
+    return expr;
+}
+
+static Expression *create_while_expression(Expression *cond, Block *doBlock) {
+    Expression *expr = create_expression();
+    expr->kind = EXPR_WHILE;
+    WhileExpression *whileExpr = calloc(1, sizeof(WhileExpression));
+    whileExpr->cond = cond;
+    whileExpr->do_block = doBlock;
+    expr->as.whileexpr = whileExpr;
+
+    return expr;
+}
+
+static Expression *create_unary_op(Expression *operand, char *op) {
+    Expression *expr = create_expression();
+    expr->kind = EXPR_UNARY;
+    UnaryOp *uop = calloc(1, sizeof(UnaryOp));
+    uop->op = op;
+    uop->operand = operand;
+    expr->as.unop = uop;
+
+    return expr;
+}
+
+static Block *create_block() {
+    Block *b = calloc(1, sizeof *b);
+
+    if (b == NULL) {
+        perror("calloc");
+        return NULL;
+    }
+
+    return b;
+}
+
+static Expression *create_var_decl(char *var_name) {
+    Expression *expr = create_expression();
+    expr->kind = EXPR_VAR_DECL;
+
+    VariableDecl *var_decl = calloc(1, sizeof(*var_decl));
+    var_decl->name = var_name;
+    expr->as.vardecl = var_decl;
+
+    return expr;
+}
+
+static int reserve_block(Block *b, size_t min_capacity) {
+    if (b->exprs.capacity >= min_capacity) {
+        return 0;
+    }
+
+    size_t newcap = b->exprs.capacity ? b->exprs.capacity : 4;
+
+    while (newcap < min_capacity) {
+        size_t prev = newcap;
+        newcap *= 2;
+        if (newcap < prev)
+            return 1;
+    }
+
+    Expression **p = realloc(b->exprs.data, newcap * sizeof *p);
+
+    if (p == NULL) {
+        return 1;
+    }
+
+    b->exprs.data = p;
+    b->exprs.capacity = newcap;
+
+    return 0;
+}
+
+static int add_expression_to_block(Block *b, Expression *expr) {
+    if (b == NULL || expr == NULL) {
+        return 1;
+    }
+
+    if (reserve_block(b, b->exprs.size + 1) != 0) {
+        return -1;
+    }
+
+    b->exprs.data[b->exprs.size++] = expr;
+
+    return 0;
+}
+
+static int reserve_func_call(FunctionCall *fcall, size_t mincap) {
+    if (fcall->args.capacity >= mincap) {
+        return 0;
+    }
+
+    size_t newcap = fcall->args.capacity ? fcall->args.capacity * 2 : 4;
+
+    while (newcap < mincap) {
+        size_t prev = newcap;
+        newcap *= 2;
+
+        if (newcap < prev)
+            return -1;
+    }
+
+    Expression **p = realloc(fcall->args.data, newcap * sizeof *p);
+
+    if (!p) {
+        return -1;
+    }
+
+    fcall->args.data = p;
+    fcall->args.capacity = newcap;
+
+    return 0;
+}
+
+static int push_func_call_arg(FunctionCall *fcall, Expression *arg) {
+    if (reserve_func_call(fcall, fcall->args.size + 1) != 0) {
+        return -1;
+    }
+
+    fcall->args.data[fcall->args.size++] = arg;
+
+    return 0;
+}
+
+static Expression *create_function_call(char *name) {
+    Expression *expr = create_expression();
+    FunctionCall *fcall = calloc(1, sizeof(*fcall));
+    expr->kind = EXPR_FUNCTION_CALL;
+    expr->as.fcall = fcall;
+
+    return expr;
+}
+
+static Expression *parse_function_call(const TokenArray *tokens, size_t *ppos, char *func_name) {
+    Expression *expr = create_function_call(func_name);
+    expr->as.fcall->name = func_name;
+    Token *t = peek(tokens, *ppos, 0);
+
+    if (t == NULL) {
+        fprintf(stderr, "Unexpected end after '('\n");
+        return NULL;
+    }
+
+    if (t->type == TOK_RPAREN) {
+        consume(tokens, ppos);
+        return expr;
+    }
+
+    while (1) {
+        Expression *arg = parse_expression(tokens, ppos, 0);
+
+        if (!arg) {
+            fprintf(stderr, "Failed to parse function argument\n");
+            return NULL;
+        }
+
+        if (push_func_call_arg(expr->as.fcall, arg) != 0) {
+            fprintf(stderr, "Out of memory pushing function arg\n");
+            return NULL;
+        }
+
+        t = peek(tokens, *ppos, 0);
+        if (!t) {
+            fprintf(stderr, "Unclosed argument list\n");
+            return NULL;
+        }
+
+        if (t->type == TOK_COMMA) {
+            consume(tokens, ppos);
+            continue;
+        } else if (t->type == TOK_RPAREN) {
+            consume(tokens, ppos);
+            break;
+        } else {
+            fprintf(stderr, "Expected ',' or ')' in argument list, got token type %d\n", t->type);
+            return NULL;
+        }
+    }
+
+    return expr;
+}
+
+static Expression *nud(const TokenArray *tokens, size_t *ppos, Token *t) {
+    if (t == NULL) {
+        return NULL;
+    }
+
+    switch (t->type) {
+        case TOK_INT_LITERAL:
+            return create_int_literal(t->value);
+
+        case TOK_IDENTIFIER: {
+
+            Token *nxt = peek(tokens, *ppos, 0);
+
+            if (nxt != NULL && nxt->type == TOK_LPAREN) {
+                consume(tokens, ppos);
+                return parse_function_call(tokens, ppos, t->value);
+            }
+        }
+
+            return create_identifier(t->value);
+
+        case TOK_MINUS: {
+            Expression *expr = parse_expression(tokens, ppos, 80);
+            char *op = "-";
+
+            return create_unary_op(expr, op);
+        }
+
+        case TOK_LPAREN: {
+            Expression *expr = parse_expression(tokens, ppos, 0);
+
+            if (peek(tokens, *ppos, 0)->type != TOK_RPAREN) {
+                fprintf(stderr, "Expected token )\n");
+                return NULL;
+            }
+
+            consume(tokens, ppos);
+
+            return expr;
+        }
+
+        case TOK_IF: {
+            Expression *cond = parse_expression(tokens, ppos, 0);
+            Token *t = peek(tokens, *ppos, 0);
+
+            if (!t || t->type != TOK_THEN) {
+                fprintf(stderr, "Expected 'then'\n");
+                exit(1);
+            }
+
+            consume(tokens, ppos);
+
+            Expression *then_expr = parse_expression(tokens, ppos, 0);
+
+            t = peek(tokens, *ppos, 0);
+
+            consume(tokens, ppos);
+
+            Expression *else_expr = parse_expression(tokens, ppos, 0);
+
+            IfExpression *if_expr = calloc(1, sizeof(IfExpression));
+            if_expr->cond = cond;
+            if_expr->then_block = then_expr;
+            if_expr->else_block = else_expr;
+
+            Expression *expr = calloc(1, sizeof(Expression));
+            expr->kind = EXPR_IF;
+            expr->as.ifexpr = if_expr;
+
+            return expr;
+        }
+
+        case TOK_WHILE: {
+            Expression *while_cond = parse_expression(tokens, ppos, 0);
+
+            Token *t = peek(tokens, *ppos, 0);
+
+            if (!t || t->type != TOK_DO) {
+                fprintf(stderr, "Expected 'do-block'\n");
+                return NULL;
+            }
+
+            // Consume lbrace. CAN BE. NULL FIX!
+            consume(tokens, ppos);
+
+            Block *do_block = create_block();
+
+            if (do_block == NULL) {
+                return NULL;
+            }
+
+            int loop = 1;
+
+            do {
+                Expression *do_expr = parse_expression(tokens, ppos, 0);
+
+                if (add_expression_to_block(do_block, do_expr) != 0) {
+                    return NULL;
+                }
+
+                if (peek(tokens, *ppos, 0)->type == TOK_SEMICOLON) {
+                    consume(tokens, ppos);
+
+                    if (peek(tokens, *ppos, 0)->type == TOK_RBRACE) {
+                        loop = 0;
+                    }
+                } else {
+                    loop = 0;
+                }
+
+            } while (loop);
+
+            // Consume right brace
+            consume(tokens, ppos);
+
+            Expression *while_expression = create_while_expression(while_cond, do_block);
+
+            return while_expression;
+        }
+
+        default:
+            fprintf(stderr, "Virheellinen prefix: %d\n %s\n", t->type, t->value);
+            exit(1);
+    }
+}
+
+Expression *led(const TokenArray *tokens, Token *t, size_t *ppos, Expression *left) {
+    char *op;
+
+    switch (t->type) {
+        case TOK_PLUS:
+            op = "+";
+            break;
+        case TOK_MINUS:
+            op = "-";
+            break;
+        case TOK_STAR:
+            op = "*";
+            break;
+        case TOK_SLASH:
+            op = "/";
+            break;
+        case TOK_MOD:
+            op = "%";
+            break;
+        case TOK_LT:
+            op = "<";
+            break;
+        case TOK_GT:
+            op = ">";
+            break;
+        case TOK_LTE:
+            op = "<=";
+            break;
+        case TOK_GTE:
+            op = ">=";
+            break;
+        case TOK_EQ:
+            op = "==";
+            break;
+        case TOK_NEQ:
+            op = "!=";
+            break;
+        default:
+            fprintf(stderr, "Virheellinen infix-token: %d\n", t->type);
+            exit(1);
+    }
+
+    int bp = get_binding_power(t->type);
+    Expression *right = parse_expression(tokens, ppos, bp);
+
+    return create_binary_op(left, op, right);
+}
+
+static Expression *parse_expression(const TokenArray *tokens, size_t *ppos, int rbp) {
+    Token *t = peek(tokens, *ppos, 0);
+    if (t == NULL) {
+        return NULL;
+    }
+
+    consume(tokens, ppos);
+
+    Expression *left = nud(tokens, ppos, t);
+
+    t = peek(tokens, *ppos, 0);
+
+    while ((t = peek(tokens, *ppos, 0)) != NULL && get_binding_power(t->type) > rbp) {
+        consume(tokens, ppos);
+        left = led(tokens, t, ppos, left);
+    }
+
+    return left;
+}
+
+static Expression *parse_var_decl(const TokenArray *tokens, size_t *ppos, int rbp) {
+    // consume var
+    consume(tokens, ppos);
+
+    if (peek(tokens, *ppos, 0)->type != TOK_IDENTIFIER) {
+        fprintf(stderr, "Expected identifier after var\n");
+        return NULL;
+    }
+
+    // consume variable name
+    Token *var_name = consume(tokens, ppos);
+    Expression *var_decl = create_var_decl(var_name->value);
+
+    if (peek(tokens, *ppos, 0)->type != TOK_ASSIGN) {
+        fprintf(stderr, "Expected = after var name");
+        return NULL;
+    }
+    // Consume assign
+    consume(tokens, ppos);
+
+    Expression *initzr = parse_expression(tokens, ppos, 0);
+    var_decl->as.vardecl->initzr = initzr;
+
+    return var_decl;
+}
+
+int parse(TokenArray *tokens) {
+    size_t pos = 0;
+
+    while (peek(tokens, pos, 0) != NULL) {
+        Token *t = peek(tokens, pos, 0);
+
+        if (t->type == TOK_VAR) {
+            printf("Parsing variable declaration\n");
+            Expression *var_decl = parse_var_decl(tokens, &pos, 0);
+            print_ast(var_decl);
+        }
+
+        Expression *e = parse_expression(tokens, &pos, 0);
+        print_ast(e);
+    }
+
+    return 0;
+}

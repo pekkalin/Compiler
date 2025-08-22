@@ -1,0 +1,67 @@
+# --- Build output directories
+/build/
+/bin/
+/out/
+/dist/
+/debug/
+/release/
+
+# --- Object files & deps
+*.o
+*.obj
+*.lo
+*.la
+*.a
+*.lib
+*.d
+*.pch
+
+# --- Shared & dynamic libs
+*.so
+*.dylib
+*.dll
+
+# --- Executables / binaries
+*.exe
+*.out
+*.app
+/app            # jos binaarisi nimi on 'app' repojuuressa
+/main           # yleisiä nimiä, poista jos et tarvitse
+
+# --- Coverage & profiling
+*.gcda
+*.gcno
+*.gcov
+coverage/
+gmon.out
+perf.data*
+
+# --- Debug symbols & cores
+*.dSYM/
+*.pdb
+*.ilk
+core
+core.*
+
+# --- Logs & caches
+*.log
+.cache/
+.temp/
+.tmp/
+
+# --- Editors & IDEs
+.vscode/
+/.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/tasks.json
+.idea/
+*.swp
+*.swo
+
+# --- OS specific
+.DS_Store
+Thumbs.db
+
+# --- Misc tools
+compile_commands.json
