@@ -93,7 +93,9 @@ static void print_if_json(const IfExpression *ife, FILE *out, int ind, bool pret
     if (pretty)
         put_indent(out, ind + 2);
     fputs("\"then\":", out);
-    print_expr_json(ife ? ife->then_block : NULL, out, ind + 2, pretty);
+    if (ife && ife->then_block) {
+        print_block_json(ife->then_block, out, ind + 2, pretty);
+    }
 
     if (ife && ife->else_block) {
         fputc(',', out);
@@ -102,7 +104,7 @@ static void print_if_json(const IfExpression *ife, FILE *out, int ind, bool pret
         if (pretty)
             put_indent(out, ind + 2);
         fputs("\"else\":", out);
-        print_expr_json(ife->else_block, out, ind + 2, pretty);
+        print_block_json(ife->else_block, out, ind + 2, pretty);
     }
 
     if (pretty) {

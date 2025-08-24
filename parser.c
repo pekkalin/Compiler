@@ -192,7 +192,7 @@ static int parse_block(const TokenArray *tokens, size_t *ppos, Block *b) {
     }
 
     if (sem_col_count == expr_count) {
-        printf("Unit expression\n");
+        // printf("Unit expression\n");
         expression_array_push(&expr_arr, create_unit_expression());
     }
 
@@ -268,11 +268,6 @@ static Expression *parse_function_call(const TokenArray *tokens, size_t *ppos, c
             return NULL;
         }
 
-        // if (push_func_call_arg(expr->as.fcall, arg) != 0) {
-        //     fprintf(stderr, "Out of memory pushing function arg\n");
-        //     return NULL;
-        // }
-
         t = peek(tokens, *ppos, 0);
         if (!t) {
             fprintf(stderr, "Unclosed argument list\n");
@@ -336,30 +331,63 @@ static Expression *nud(const TokenArray *tokens, size_t *ppos, Token *t) {
         }
 
         case TOK_IF: {
+            IfExpression *if_expr = calloc(1, sizeof(IfExpression));
             Expression *cond = parse_expression(tokens, ppos, 0);
+            if_expr->cond = cond;
             Token *t = peek(tokens, *ppos, 0);
 
-            if (!t || t->type != TOK_THEN) {
+            if (t == NULL || t->type != TOK_THEN) {
                 fprintf(stderr, "Expected 'then'\n");
-                // exit(1);
+                return NULL;
             }
 
+            // Consume then
             consume(tokens, ppos);
 
-            Expression *then_expr = parse_expression(tokens, ppos, 0);
+            // We make then allways a block, even it contains only one expression
+            Block *then_block = create_block();
 
+            // Check left brace
+            Token *lbrace = peek(tokens, *ppos, 0);
+
+            if (lbrace->type == TOK_LBRACE) {
+                parse_block(tokens, ppos, then_block);
+            } else {
+                Expression *then_expr = parse_expression(tokens, ppos, 0);
+                printf("Then expression %s\n ", then_expr->as.ident->name);
+                ExpressionArray exparr;
+                init_expr_array(&exparr, 1);
+                expression_array_push(&exparr, then_expr);
+                then_block->exprs = exparr;
+            }
+
+            if_expr->then_block = then_block;
+
+            // Peek else
             t = peek(tokens, *ppos, 0);
 
-            consume(tokens, ppos);
+            // If we have else-block
+            if (t != NULL && t->type == TOK_ELSE) {
+                printf("Contains else-block\n");
+                // We make else allways a block, even it contains only one expression
+                Block *else_block = create_block();
+                // Consume else
+                consume(tokens, ppos);
 
-            Expression *else_expr = parse_expression(tokens, ppos, 0);
+                if (lbrace->type == TOK_LBRACE) {
+                    parse_block(tokens, ppos, else_block);
+                } else {
+                    Expression *else_expr = parse_expression(tokens, ppos, 0);
+                    ExpressionArray exparr;
+                    init_expr_array(&exparr, 1);
+                    expression_array_push(&exparr, else_expr);
+                    else_block->exprs = exparr;
+                }
 
-            IfExpression *if_expr = calloc(1, sizeof(IfExpression));
-            if_expr->cond = cond;
-            if_expr->then_block = then_expr;
-            if_expr->else_block = else_expr;
+                if_expr->else_block = else_block;
+            }
 
-            Expression *expr = calloc(1, sizeof(Expression));
+            Expression *expr = create_expression();
             expr->kind = EXPR_IF;
             expr->as.ifexpr = if_expr;
 
@@ -378,7 +406,7 @@ static Expression *nud(const TokenArray *tokens, size_t *ppos, Token *t) {
             }
 
             // Consume do
-            Token *be = consume(tokens, ppos);
+            consume(tokens, ppos);
 
             // Create empty block. Do is allways block, even it would be just one expression
             Block *do_block = create_block();
@@ -497,6 +525,7 @@ static Expression *parse_var_decl(const TokenArray *tokens, size_t *ppos, int rb
     consume(tokens, ppos);
 
     Expression *initzr = parse_expression(tokens, ppos, 0);
+
     var_decl->as.vardecl->initzr = initzr;
 
     return var_decl;
@@ -505,16 +534,40 @@ static Expression *parse_var_decl(const TokenArray *tokens, size_t *ppos, int rb
 int parse(TokenArray *tokens) {
     size_t pos = 0;
 
+    Block *block = NULL;
+    ExpressionArray expr_arr;
+    Expression *e;
+
     while (peek(tokens, pos, 0) != NULL) {
         Token *t = peek(tokens, pos, 0);
 
         if (t->type == TOK_VAR) {
-            printf("Parsing variable declaration\n");
-            Expression *var_decl = parse_var_decl(tokens, &pos, 0);
-            print_ast(var_decl);
+            e = parse_var_decl(tokens, &pos, 0);
+        } else {
+            e = parse_expression(tokens, &pos, 0);
         }
 
-        Expression *e = parse_expression(tokens, &pos, 0);
+        t = peek(tokens, pos, 0);
+
+        // Source contains multiple top-level expressions.
+        if (t != NULL && t->type == TOK_SEMICOLON) {
+            if (block == NULL) {
+                block = create_block();
+                init_expr_array(&expr_arr, 2);
+            }
+
+            consume(tokens, &pos);
+        }
+        if (block != NULL) {
+            expression_array_push(&expr_arr, e);
+        }
+    }
+
+    if (block != NULL) {
+        block->exprs = expr_arr;
+        Expression *uber = create_block_expression(block);
+        print_ast(uber);
+    } else {
         print_ast(e);
     }
 
