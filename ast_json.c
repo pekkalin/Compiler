@@ -211,6 +211,33 @@ static void print_vardecl_json(const VariableDecl *v, FILE *out, int ind, bool p
     fputc('}', out);
 }
 
+static void print_unit_json(const UnitExpression *e, FILE *out, int ind, bool pretty) {
+    fputc('{', out);
+    if (pretty)
+        fputc('\n', out);
+
+    if (pretty)
+        put_indent(out, ind + 2);
+    fputs("\"type\":\"Unit\"", out);
+    // print_esc_str(out, e && v->name ? v->name : "(null)");
+
+    // if (v && v->initzr) {
+    //     fputc(',', out);
+    //     if (pretty)
+    //         fputc('\n', out);
+    //     if (pretty)
+    //         put_indent(out, ind + 2);
+    //     fputs("\"init\":", out);
+    //     print_expr_json(v->initzr, out, ind + 2, pretty);
+    //}
+
+    if (pretty) {
+        fputc('\n', out);
+        put_indent(out, ind);
+    }
+    fputc('}', out);
+}
+
 static void print_expr_json(const Expression *e, FILE *out, int ind, bool pretty) {
     if (!e) {
         fputs("null", out);
@@ -314,6 +341,9 @@ static void print_expr_json(const Expression *e, FILE *out, int ind, bool pretty
 
         case EXPR_BLOCK:
             print_block_json(e->as.block, out, ind, pretty);
+            break;
+        case EXPR_UNIT:
+            print_unit_json(e->as.uexpr, out, ind, pretty);
             break;
 
         default:

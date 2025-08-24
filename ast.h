@@ -17,7 +17,8 @@ typedef enum {
     EXPR_WHILE,
     EXPR_FUNCTION_CALL,
     EXPR_VAR_DECL,
-    EXPR_BLOCK
+    EXPR_BLOCK,
+    EXPR_UNIT
 } ExpressionKind;
 
 typedef enum {
@@ -26,6 +27,10 @@ typedef enum {
 } LiteralKind;
 
 typedef struct Expression Expression;
+
+typedef struct {
+} UnitExpression;
+
 typedef struct ExpressionArray {
     Expression **data;
     size_t size;
@@ -62,9 +67,8 @@ typedef struct UnaryOp {
 
 typedef struct IfExpression {
     Expression *cond;
-    // Voivat olla jatkossa blockeja..
-    Expression *then_block;
-    Expression *else_block;
+    Block *then_block;
+    Block *else_block;
 } IfExpression;
 
 typedef struct WhileExpression {
@@ -110,6 +114,8 @@ struct Expression {
         FunctionCall *fcall;
 
         WhileExpression *whileexpr;
+
+        UnitExpression *uexpr;
 
     } as;
 };

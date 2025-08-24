@@ -65,9 +65,19 @@ int get_binding_power(TokenType type) {
 }
 
 static Expression *parse_expression(const TokenArray *tokens, size_t *ppos, int bp);
+static int expression_array_push(ExpressionArray *arr, Expression *expr);
 
 static Expression *create_expression() {
     Expression *expr = calloc(1, sizeof(Expression));
+
+    return expr;
+}
+
+static Expression *create_unit_expression() {
+    Expression *expr = create_expression();
+    expr->kind = EXPR_UNIT;
+    UnitExpression *uexpr = calloc(1, sizeof(*uexpr));
+    expr->as.uexpr = uexpr;
 
     return expr;
 }
@@ -138,6 +148,60 @@ static Block *create_block() {
     return b;
 }
 
+static Expression *create_block_expression(Block *b) {
+    Expression *e = calloc(1, sizeof(Expression));
+    e->kind = EXPR_BLOCK;
+    e->as.block = b;
+    return e;
+}
+
+static void init_expr_array(ExpressionArray *arr, size_t mincap) {
+    arr->size = 0;
+    arr->capacity = mincap ? mincap : 4;
+    arr->data = calloc(arr->capacity, sizeof *arr->data);
+}
+
+static int parse_block(const TokenArray *tokens, size_t *ppos, Block *b) {
+    consume(tokens, ppos);
+
+    ExpressionArray expr_arr;
+    init_expr_array(&expr_arr, 0);
+    size_t expr_count = 0;
+    size_t sem_col_count = 0;
+
+    while (peek(tokens, *ppos, 0)->type != TOK_RBRACE) {
+        expr_count++;
+        Expression *expr = parse_expression(tokens, ppos, 0);
+
+        // Jos ei olla vielä Blockin lopussa, niin täytyy olla puolipiste
+        if (peek(tokens, *ppos, 0)->type != TOK_RBRACE) {
+            if (peek(tokens, *ppos, 0)->type != TOK_SEMICOLON) {
+                fprintf(stderr, "Expressions must be separated by semicolon!\n");
+                // Panic mode! TODO: implement error handling
+                while (peek(tokens, *ppos, 0)->type != TOK_RBRACE) {
+                    consume(tokens, ppos);
+                }
+            }
+
+            if (peek(tokens, *ppos, 0)->type == TOK_SEMICOLON) {
+                sem_col_count++;
+                consume(tokens, ppos);
+            }
+        }
+        expression_array_push(&expr_arr, expr);
+    }
+
+    if (sem_col_count == expr_count) {
+        printf("Unit expression\n");
+        expression_array_push(&expr_arr, create_unit_expression());
+    }
+
+    b->exprs = expr_arr;
+
+    consume(tokens, ppos);
+    return 0;
+}
+
 static Expression *create_var_decl(char *var_name) {
     Expression *expr = create_expression();
     expr->kind = EXPR_VAR_DECL;
@@ -149,80 +213,26 @@ static Expression *create_var_decl(char *var_name) {
     return expr;
 }
 
-static int reserve_block(Block *b, size_t min_capacity) {
-    if (b->exprs.capacity >= min_capacity) {
-        return 0;
-    }
+static int expression_array_push(ExpressionArray *arr, Expression *expr) {
+    if (arr->size == arr->capacity) {
+        size_t new_cap = arr->capacity ? arr->capacity * 2 : 4;
 
-    size_t newcap = b->exprs.capacity ? b->exprs.capacity : 4;
+        if (new_cap > SIZE_MAX / (sizeof *arr->data)) {
+            return -1; // ylivuoto
+        }
 
-    while (newcap < min_capacity) {
-        size_t prev = newcap;
-        newcap *= 2;
-        if (newcap < prev)
-            return 1;
-    }
+        Expression **p = realloc(arr->data, new_cap * sizeof *arr->data);
 
-    Expression **p = realloc(b->exprs.data, newcap * sizeof *p);
-
-    if (p == NULL) {
-        return 1;
-    }
-
-    b->exprs.data = p;
-    b->exprs.capacity = newcap;
-
-    return 0;
-}
-
-static int add_expression_to_block(Block *b, Expression *expr) {
-    if (b == NULL || expr == NULL) {
-        return 1;
-    }
-
-    if (reserve_block(b, b->exprs.size + 1) != 0) {
-        return -1;
-    }
-
-    b->exprs.data[b->exprs.size++] = expr;
-
-    return 0;
-}
-
-static int reserve_func_call(FunctionCall *fcall, size_t mincap) {
-    if (fcall->args.capacity >= mincap) {
-        return 0;
-    }
-
-    size_t newcap = fcall->args.capacity ? fcall->args.capacity * 2 : 4;
-
-    while (newcap < mincap) {
-        size_t prev = newcap;
-        newcap *= 2;
-
-        if (newcap < prev)
+        if (p == NULL) {
+            fprintf(stderr, "realloc failed!\n");
             return -1;
+        }
+
+        arr->data = p;
+        arr->capacity = new_cap;
     }
 
-    Expression **p = realloc(fcall->args.data, newcap * sizeof *p);
-
-    if (!p) {
-        return -1;
-    }
-
-    fcall->args.data = p;
-    fcall->args.capacity = newcap;
-
-    return 0;
-}
-
-static int push_func_call_arg(FunctionCall *fcall, Expression *arg) {
-    if (reserve_func_call(fcall, fcall->args.size + 1) != 0) {
-        return -1;
-    }
-
-    fcall->args.data[fcall->args.size++] = arg;
-
+    arr->data[arr->size++] = expr;
     return 0;
 }
 
@@ -258,10 +268,10 @@ static Expression *parse_function_call(const TokenArray *tokens, size_t *ppos, c
             return NULL;
         }
 
-        if (push_func_call_arg(expr->as.fcall, arg) != 0) {
-            fprintf(stderr, "Out of memory pushing function arg\n");
-            return NULL;
-        }
+        // if (push_func_call_arg(expr->as.fcall, arg) != 0) {
+        //     fprintf(stderr, "Out of memory pushing function arg\n");
+        //     return NULL;
+        // }
 
         t = peek(tokens, *ppos, 0);
         if (!t) {
@@ -331,7 +341,7 @@ static Expression *nud(const TokenArray *tokens, size_t *ppos, Token *t) {
 
             if (!t || t->type != TOK_THEN) {
                 fprintf(stderr, "Expected 'then'\n");
-                exit(1);
+                // exit(1);
             }
 
             consume(tokens, ppos);
@@ -359,45 +369,33 @@ static Expression *nud(const TokenArray *tokens, size_t *ppos, Token *t) {
         case TOK_WHILE: {
             Expression *while_cond = parse_expression(tokens, ppos, 0);
 
+            // Check that next token is do
             Token *t = peek(tokens, *ppos, 0);
 
-            if (!t || t->type != TOK_DO) {
+            if (t == NULL || t->type != TOK_DO) {
                 fprintf(stderr, "Expected 'do-block'\n");
                 return NULL;
             }
 
-            // Consume lbrace. CAN BE. NULL FIX!
-            consume(tokens, ppos);
+            // Consume do
+            Token *be = consume(tokens, ppos);
 
+            // Create empty block. Do is allways block, even it would be just one expression
             Block *do_block = create_block();
 
-            if (do_block == NULL) {
-                return NULL;
+            // Check left brace
+            Token *lbrace = peek(tokens, *ppos, 0);
+
+            if (lbrace->type == TOK_LBRACE) {
+                parse_block(tokens, ppos, do_block);
+            } else {
+                // printf("Parsing single do expression\n");
+                Expression *doexpr = parse_expression(tokens, ppos, 0);
+                ExpressionArray exparr;
+                init_expr_array(&exparr, 1);
+                expression_array_push(&exparr, doexpr);
+                do_block->exprs = exparr;
             }
-
-            int loop = 1;
-
-            do {
-                Expression *do_expr = parse_expression(tokens, ppos, 0);
-
-                if (add_expression_to_block(do_block, do_expr) != 0) {
-                    return NULL;
-                }
-
-                if (peek(tokens, *ppos, 0)->type == TOK_SEMICOLON) {
-                    consume(tokens, ppos);
-
-                    if (peek(tokens, *ppos, 0)->type == TOK_RBRACE) {
-                        loop = 0;
-                    }
-                } else {
-                    loop = 0;
-                }
-
-            } while (loop);
-
-            // Consume right brace
-            consume(tokens, ppos);
 
             Expression *while_expression = create_while_expression(while_cond, do_block);
 
