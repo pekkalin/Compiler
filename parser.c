@@ -68,6 +68,7 @@ int get_binding_power(TokenType type) {
 
 static Expression *parse_expression(const TokenArray *tokens, size_t *ppos, int bp);
 static int expression_array_push(ExpressionArray *arr, Expression *expr);
+static Expression *parse_var_decl(const TokenArray *tokens, size_t *ppos, int rbp);
 
 static Expression *create_expression() {
     Expression *expr = calloc(1, sizeof(Expression));
@@ -356,7 +357,7 @@ static Expression *nud(const TokenArray *tokens, size_t *ppos, Token *t) {
                 parse_block(tokens, ppos, then_block);
             } else {
                 Expression *then_expr = parse_expression(tokens, ppos, 0);
-                printf("Then expression %s\n ", then_expr->as.ident->name);
+                //   printf("Then expression %s\n ", then_expr->as.ident->name);
                 ExpressionArray exparr;
                 init_expr_array(&exparr, 1);
                 expression_array_push(&exparr, then_expr);
@@ -419,7 +420,6 @@ static Expression *nud(const TokenArray *tokens, size_t *ppos, Token *t) {
             if (lbrace->type == TOK_LBRACE) {
                 parse_block(tokens, ppos, do_block);
             } else {
-                // printf("Parsing single do expression\n");
                 Expression *doexpr = parse_expression(tokens, ppos, 0);
                 ExpressionArray exparr;
                 init_expr_array(&exparr, 1);
@@ -431,6 +431,9 @@ static Expression *nud(const TokenArray *tokens, size_t *ppos, Token *t) {
 
             return while_expression;
         }
+
+        case TOK_VAR:
+            return parse_var_decl(tokens, ppos, 0);
 
         default:
             fprintf(stderr, "Virheellinen prefix: %d\n %s\n", t->type, t->value);
@@ -491,6 +494,7 @@ Expression *led(const TokenArray *tokens, Token *t, size_t *ppos, Expression *le
 
 static Expression *parse_expression(const TokenArray *tokens, size_t *ppos, int rbp) {
     Token *t = peek(tokens, *ppos, 0);
+
     if (t == NULL) {
         return NULL;
     }
@@ -500,7 +504,6 @@ static Expression *parse_expression(const TokenArray *tokens, size_t *ppos, int 
     Expression *left = nud(tokens, ppos, t);
 
     t = peek(tokens, *ppos, 0);
-    // printf("Token %s\n", t->value);
 
     while ((t = peek(tokens, *ppos, 0)) != NULL && get_binding_power(t->type) > rbp) {
         consume(tokens, ppos);
@@ -511,8 +514,6 @@ static Expression *parse_expression(const TokenArray *tokens, size_t *ppos, int 
 }
 
 static Expression *parse_var_decl(const TokenArray *tokens, size_t *ppos, int rbp) {
-    // consume var
-    consume(tokens, ppos);
 
     if (peek(tokens, *ppos, 0)->type != TOK_IDENTIFIER) {
         fprintf(stderr, "Expected identifier after var\n");
@@ -547,11 +548,7 @@ int parse(TokenArray *tokens) {
     while (peek(tokens, pos, 0) != NULL) {
         Token *t = peek(tokens, pos, 0);
 
-        if (t->type == TOK_VAR) {
-            e = parse_var_decl(tokens, &pos, 0);
-        } else {
-            e = parse_expression(tokens, &pos, 0);
-        }
+        e = parse_expression(tokens, &pos, 0);
 
         t = peek(tokens, pos, 0);
 
