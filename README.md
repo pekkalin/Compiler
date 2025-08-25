@@ -12,23 +12,23 @@ semantics), see:
 
 ## Contents
 
-- **parser/** -- Parser and AST structures
-- **tests/** -- Unit tests
-- **SPECIFICATION.md** -- Formal grammar and semantics of the language
-- **README.md** -- Project overview
+- **parser/** — Parser and AST structures
+- **tests/** — Unit tests
+- **SPECIFICATION.md** — Formal grammar and semantics of the language
+- **README.md** — Project overview
 
 ---
 
 ## Notes
 
-- The language is defined in a minimal core; extensions may be added
-  later.
-- Specification includes built-in functions `print_int`, `print_bool`,
-  and `read_int`.
+- The language is defined in a minimal core; extensions may be added later.
+- Specification includes built-in functions `print_int`, `print_bool`, and `read_int`.
+
+---
 
 ## Example program
 
-The program computes the Collatz sequence for the number n and prints all intermediate steps:
+The program computes the Collatz sequence for the number `n` and prints all intermediate steps:
 
 ```plaintext
 var n: Int = read_int();
@@ -42,3 +42,57 @@ while n > 1 do {
     print_int(n);
 }
 ```
+
+---
+
+## CMake Quickstart
+
+Configure and build:
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+cmake --build build --parallel
+```
+
+### Run the program
+
+```bash
+./build/app
+```
+
+### Run the tests
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+You can also run the test binary directly:
+
+```bash
+./build/unit_tests
+```
+
+---
+
+## Using Homebrew Clang on macOS
+
+If you want to use the Homebrew-installed LLVM/Clang instead of Apple Clang:
+
+```bash
+CC=/opt/homebrew/opt/llvm/bin/clang cmake -S . -B build
+```
+
+---
+
+## Common commands
+
+| Action             | Command                                        |
+| ------------------ | ---------------------------------------------- |
+| Configure project  | `cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug` |
+| Build project      | `cmake --build build --parallel`               |
+| Run program        | `./build/app`                                  |
+| Run all tests      | `ctest --test-dir build --output-on-failure`   |
+| Run test binary    | `./build/unit_tests`                           |
+| Clean build folder | `rm -rf build`                                 |
+
+---
