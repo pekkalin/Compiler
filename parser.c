@@ -31,6 +31,8 @@ static Token *consume(const TokenArray *tokens, size_t *ppos) {
 
 int get_binding_power(TokenType type) {
     switch (type) {
+        case TOK_ASSIGN:
+            return 10;
         case TOK_OR:
             return 30;
         case TOK_AND:
@@ -473,6 +475,9 @@ Expression *led(const TokenArray *tokens, Token *t, size_t *ppos, Expression *le
         case TOK_NEQ:
             op = "!=";
             break;
+        case TOK_ASSIGN:
+            op = "=";
+            break;
         default:
             fprintf(stderr, "Virheellinen infix-token: %d\n", t->type);
             exit(1);
@@ -495,6 +500,7 @@ static Expression *parse_expression(const TokenArray *tokens, size_t *ppos, int 
     Expression *left = nud(tokens, ppos, t);
 
     t = peek(tokens, *ppos, 0);
+    // printf("Token %s\n", t->value);
 
     while ((t = peek(tokens, *ppos, 0)) != NULL && get_binding_power(t->type) > rbp) {
         consume(tokens, ppos);

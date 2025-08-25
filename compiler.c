@@ -19,8 +19,11 @@ int main(void) {
 
     char *sdsds = "var n = read_int();print_int(n)";
     char *if_else_the = "if a < b then {b} else {d}";
+    char *iffia = "if n % 2 > 0 then {n = n / 2;}else {n = 3 * n + 1;}";
+    char *vari = "n = n / 2";
+    char *ggg = "if n % 2 == 0 then {n = n / 2}";
     TokenArray token_arr = {0};
-    tokenize(if_else_the, &token_arr);
+    tokenize(full_code, &token_arr);
 
     // for(int i = 0; i < token_arr.size; i ++) {
     //     Token *t = &token_arr.data[i];

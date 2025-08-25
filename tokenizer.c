@@ -31,13 +31,13 @@ static struct Rule RULES[] = {{TOK_WHITESPACE, "^[ \t]+", {0}},
                               {TOK_STAR, "^\\*", {0}},
                               {TOK_SLASH, "^/", {0}},
                               {TOK_MOD, "^%", {0}},
-                              {TOK_ASSIGN, "^=", {0}},
                               {TOK_EQ, "^==", {0}},
                               {TOK_NEQ, "^!=", {0}},
                               {TOK_LTE, "^<=", {0}},
                               {TOK_GTE, "^>=", {0}},
                               {TOK_LT, "^<", {0}},
                               {TOK_GT, "^>", {0}},
+                              {TOK_ASSIGN, "^=", {0}},
                               {TOK_LPAREN, "^\\(", {0}},   // (
                               {TOK_RPAREN, "^\\)", {0}},   // )
                               {TOK_LBRACE, "^\\{", {0}},   // {
