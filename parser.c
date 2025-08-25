@@ -1,3 +1,35 @@
+/*
+ * Parser implementation
+ * ----------------------
+ * This file implements a Pratt-style recursive descent parser for a small
+ * expression-oriented language. The parser consumes a stream of tokens
+ * (produced by the lexer) and builds an Abstract Syntax Tree (AST) that
+ * represents the program structure.
+ *
+ * Author: Pekka Linna
+ * Created: 2025
+ *
+ * Features:
+ *  - Prefix parsing (literals, identifiers, parenthesized expressions,
+ *    unary operators, if/else expressions, while loops, variable declarations).
+ *  - Infix parsing (binary operators with proper precedence and associativity,
+ *    assignment, comparisons, arithmetic, logical operators).
+ *  - Block parsing with braces and semicolon handling.
+ *  - Function call parsing with argument lists.
+ *
+ * Parsing strategy:
+ *  - `nud` (null denotation) handles tokens that can start expressions.
+ *  - `led` (left denotation) handles infix/postfix operators with a left-hand side.
+ *  - Binding powers (`get_binding_power`) enforce operator precedence.
+ *  - Expressions are parsed recursively until the token stream is exhausted
+ *    or the binding power rules no longer apply.
+ *
+ * The result is an AST built from various node types (literals, identifiers,
+ * binary/unary operations, control-flow constructs, blocks, function calls).
+ *
+ * See `ast.h` for the definition of the AST node structures.
+ */
+
 #include "parser.h"
 #include <stdio.h>
 #include <stddef.h>
@@ -176,7 +208,7 @@ static int parse_block(const TokenArray *tokens, size_t *ppos, Block *b) {
         expr_count++;
         Expression *expr = parse_expression(tokens, ppos, 0);
 
-        // Jos ei olla vielä Blockin lopussa, niin täytyy olla puolipiste
+        // If its not end of the block -> Check semicolon
         if (peek(tokens, *ppos, 0)->type != TOK_RBRACE) {
             if (peek(tokens, *ppos, 0)->type != TOK_SEMICOLON) {
                 fprintf(stderr, "Expressions must be separated by semicolon!\n");
@@ -309,9 +341,9 @@ static Expression *nud(const TokenArray *tokens, size_t *ppos, Token *t) {
                 consume(tokens, ppos);
                 return parse_function_call(tokens, ppos, t->value);
             }
-        }
 
             return create_identifier(t->value);
+        }
 
         case TOK_MINUS: {
             Expression *expr = parse_expression(tokens, ppos, 80);
@@ -436,7 +468,7 @@ static Expression *nud(const TokenArray *tokens, size_t *ppos, Token *t) {
             return parse_var_decl(tokens, ppos, 0);
 
         default:
-            fprintf(stderr, "Virheellinen prefix: %d\n %s\n", t->type, t->value);
+            fprintf(stderr, "Unknown prefix: %d\n %s\n", t->type, t->value);
             exit(1);
     }
 }
@@ -561,6 +593,7 @@ int parse(TokenArray *tokens) {
 
             consume(tokens, &pos);
         }
+
         if (block != NULL) {
             expression_array_push(&expr_arr, e);
         }
