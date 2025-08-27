@@ -128,6 +128,22 @@ static Expression *create_int_literal(char *value) {
     return expr;
 }
 
+static Expression *create_bool_literal(const char *text) {
+    Expression *expr = create_expression();
+    Literal *lit = calloc(1, sizeof(Literal));
+    lit->kind = LIT_BOOL;
+
+    if (strcmp(text, "true") == 0) {
+        lit->value.b = true;
+    } else if (strcmp(text, "false") == 0) {
+        lit->value.b = false;
+    }
+
+    expr->as.lit = lit;
+
+    return expr;
+}
+
 static Expression *create_identifier(char *value) {
     Expression *expr = create_expression();
     Identifier *ident = calloc(1, sizeof(Identifier));
@@ -333,6 +349,9 @@ static Expression *nud(const TokenArray *tokens, size_t *ppos, Token *t) {
         case TOK_INT_LITERAL:
             return create_int_literal(t->value);
 
+        case TOK_BOOL_LITERAL:
+            return create_bool_literal(t->value);
+
         case TOK_IDENTIFIER: {
 
             Token *nxt = peek(tokens, *ppos, 0);
@@ -520,6 +539,12 @@ Expression *led(const TokenArray *tokens, Token *t, size_t *ppos, Expression *le
 
     int bp = get_binding_power(t->type);
     Expression *right = parse_expression(tokens, ppos, bp);
+
+    if (right == NULL) {
+        fprintf(stderr, "Missing right-hand side for operator '%s'\n", op);
+        // set_parse_error();
+        return NULL;
+    }
 
     return create_binary_op(left, op, right);
 }

@@ -157,7 +157,6 @@ int next_token(const char **p_inout, Loc *loc_inout, Token *out) {
 
         if (!matched) {
             out->loc = loc;
-            out->name = "UNKNOWN";
             out->type = TOK_UNKNOWN;
             out->value = strndup(p, 1);
 
@@ -176,8 +175,10 @@ int next_token(const char **p_inout, Loc *loc_inout, Token *out) {
 }
 
 int tokenize(const char *code, TokenArray *tokens) {
-    if (rules_init() != 0)
+    if (rules_init() != 0) {
+        fprintf(stderr, "Error when initializing rules!");
         return 1;
+    }
 
     *tokens = (TokenArray) {0};
     Token tok = {0};

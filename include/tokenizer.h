@@ -63,7 +63,6 @@ typedef struct {
 typedef struct {
     Loc loc;
     TokenType type;
-    char *name;
     char *value;
 } Token;
 
