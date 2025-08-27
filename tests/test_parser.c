@@ -4,30 +4,19 @@
 #include "acutest.h"
 #include "parser.h"
 #include "ast.h"
+#include "tokenizer.h"
 
-extern int tokenize(const char *source, TokenArray *tokens);
-
-// static void token_array_free(TokenArray *arr) {
-//     if (!arr)
-//         return;
-//     for (size_t i = 0; i < arr->size; i++) {
-//         free(arr->data[i].value);
-//         arr->data[i].value = NULL;
-//     }
-//     free(arr->data);
-//     arr->data = NULL;
-//     arr->size = 0;
-//     arr->capacity = 0;
-// }
+struct ErrorArray;
 
 static int parse_ok(const char *src) {
     printf("Running tests\n");
     TokenArray tks = {0};
-    int tokOk = tokenize(src, &tks);
+    ErrorArray errs = {0};
+    int tokOk = tokenize(src, &tks, &errs);
 
-    int rc = parse(&tks);
+    int rc = parse(&tks, &errs);
 
-    token_array_free(&tks);
+    tokens_free(&tks);
 
     return tokOk == 0 && rc == 0;
 }
@@ -105,7 +94,6 @@ void test_mixed_program_examples(void) {
 }
 
 void test_invalid_missing_semicolon_in_block(void) {
-    /* parserin pitäisi raportoida virhe mutta EI kaatua */
     TEST_CHECK(parse_ok("{ 1 2 }"));
 }
 

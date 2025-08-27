@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <p_error.h>
 
 #define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
 
@@ -39,16 +40,16 @@ static struct Rule RULES[] = {{TOK_WHITESPACE, "^[ \t]+", {0}},
                               {TOK_LT, "^<", {0}},
                               {TOK_GT, "^>", {0}},
                               {TOK_ASSIGN, "^=", {0}},
-                              {TOK_LPAREN, "^\\(", {0}},   // (
-                              {TOK_RPAREN, "^\\)", {0}},   // )
-                              {TOK_LBRACE, "^\\{", {0}},   // {
-                              {TOK_RBRACE, "^\\}", {0}},   // }
-                              {TOK_LBRACKET, "^\\[", {0}}, // [
-                              {TOK_RBRACKET, "^\\]", {0}}, // ]
-                              {TOK_SEMICOLON, "^;", {0}},  // ;
-                              {TOK_COMMA, "^,", {0}},      // ,
-                              {TOK_COLON, "^:", {0}},      // :
-                              {TOK_DOT, "^\\.", {0}},      // .
+                              {TOK_LPAREN, "^\\(", {0}},
+                              {TOK_RPAREN, "^\\)", {0}},
+                              {TOK_LBRACE, "^\\{", {0}},
+                              {TOK_RBRACE, "^\\}", {0}},
+                              {TOK_LBRACKET, "^\\[", {0}},
+                              {TOK_RBRACKET, "^\\]", {0}},
+                              {TOK_SEMICOLON, "^;", {0}},
+                              {TOK_COMMA, "^,", {0}},
+                              {TOK_COLON, "^:", {0}},
+                              {TOK_DOT, "^\\.", {0}},
                               {TOK_IDENTIFIER, "^[A-Za-z_][A-Za-z0-9_]*", {0}}};
 
 static const size_t N_RULES = COUNT_OF(RULES);
@@ -143,7 +144,7 @@ static void token_free(Token *t) {
     t->value = NULL;
 }
 
-void token_array_free(TokenArray *arr) {
+void tokens_free(TokenArray *arr) {
     for (size_t i = 0; i < arr->size; i++) {
         free(arr->data[i].value);
     }
@@ -162,8 +163,7 @@ static void advance_loc(Loc *loc, const char *from, size_t len) {
     }
 }
 
-/* Hae seuraava varsinainen tokeni; palauttaa 0 jos ok, 1 jos loppu/virhe */
-int next_token(const char **p_inout, Loc *loc_inout, Token *out) {
+int next_token(const char **p_inout, Loc *loc_inout, Token *out, ErrorArray *errs) {
     const char *p = *p_inout;
     Loc loc = *loc_inout;
 
@@ -202,10 +202,9 @@ int next_token(const char **p_inout, Loc *loc_inout, Token *out) {
             out->loc = loc;
             out->type = TOK_UNKNOWN;
             out->value = xstrndup(p, 1);
-
+            push_error(errs, loc, "unknown character", out->value, "valid token");
             advance_loc(&loc, p, 1);
             p += 1;
-
             *p_inout = p;
             *loc_inout = loc;
 
@@ -214,18 +213,38 @@ int next_token(const char **p_inout, Loc *loc_inout, Token *out) {
     }
 }
 
-int tokenize(const char *code, TokenArray *tokens) {
+static void token_array_reset(TokenArray *arr) {
+    if (!arr) {
+        return;
+    }
+
+    tokens_free(arr);
+    *arr = (TokenArray) {0};
+}
+
+static void error_array_reset(ErrorArray *errs) {
+    if (!errs) {
+        return;
+    }
+
+    errors_free(errs);
+    *errs = (ErrorArray) {0};
+}
+
+int tokenize(const char *code, TokenArray *tokens, ErrorArray *errs) {
     if (rules_init() != 0) {
         fprintf(stderr, "Error when initializing rules!");
         return 1;
     }
 
-    *tokens = (TokenArray) {0};
+    token_array_reset(tokens);
+    error_array_reset(errs);
+
     Token tok = {0};
     const char *p = code;
     Loc loc = {.ln = 1, .col = 1};
 
-    while (next_token(&p, &loc, &tok) != 1) {
+    while (next_token(&p, &loc, &tok, errs) != 1) {
         if (token_array_push(tokens, tok) != 0) {
             token_free(&tok);
             rules_free();

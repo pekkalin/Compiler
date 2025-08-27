@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 
-bool sync(TokenType type, TokenType *sync_types, size_t types_size) {
+bool p_sync(TokenType type, TokenType *sync_types, size_t types_size) {
     for (size_t i = 0; i < types_size; i++) {
         if (type == sync_types[i]) {
             return true;
@@ -18,7 +18,7 @@ void panic(const TokenArray *tokens, size_t *pos, const TokenType *sync_types, s
     Token *tok;
 
     while ((tok = peek(tokens, *pos, 0)) != NULL) {
-        if (sync(tok->type, sync_types, types_size)) {
+        if (p_sync(tok->type, sync_types, types_size)) {
             break;
         }
 

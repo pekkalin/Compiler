@@ -200,6 +200,8 @@ static int parse_block(const TokenArray *tokens, size_t *ppos, Block *b) {
     init_expr_array(&expr_arr, 0);
     size_t expr_count = 0;
     size_t sem_col_count = 0;
+    ErrorArray errs = {0};
+    errors_init(&errs);
 
     while (peek(tokens, *ppos, 0)->type != TOK_RBRACE) {
         expr_count++;
@@ -207,12 +209,13 @@ static int parse_block(const TokenArray *tokens, size_t *ppos, Block *b) {
         Token *tok = peek(tokens, *ppos, 0);
         // If its not end of the block -> Check semicolon
         if (tok->type != TOK_RBRACE && tok->type != TOK_SEMICOLON) {
-            // TODO: push_error(tok->loc, "missing ';' between expressions", token_type_to_string(tok->type), "';'");
+            push_error(&errs, tok->loc, "missing ';' between expressions", token_type_to_string(tok->type), "';'");
+            panic(tokens, ppos, (TokenType[]) {TOK_SEMICOLON, TOK_RBRACE}, 2);
         }
 
         expression_array_push(&expr_arr, expr);
 
-        if (peek(tokens, *ppos, 0)->type == TOK_SEMICOLON) {
+        if (tok->type == TOK_SEMICOLON) {
             sem_col_count++;
             consume(tokens, ppos);
         }
@@ -540,11 +543,10 @@ static Expression *parse_var_decl(const TokenArray *tokens, size_t *ppos) {
     return var_decl;
 }
 
-int parse(TokenArray *tokens) {
+int parse(TokenArray *tokens, ErrorArray *errs) {
     size_t pos = 0;
-
     Block *block = NULL;
-    ExpressionArray expr_arr;
+    ExpressionArray expr_arr = {0};
     Expression *e;
 
     while (peek(tokens, pos, 0) != NULL) {

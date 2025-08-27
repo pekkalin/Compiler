@@ -118,33 +118,16 @@ typedef struct VariableDecl {
 struct Expression {
     ExpressionKind kind;
     union {
-
         VariableDecl *vardecl;
-        // Literal
         Literal *lit;
-
-        // Identifier
         Identifier *ident;
-
-        // Binary op
         BinaryOp *binop;
-
-        // Unary op
         UnaryOp *unop;
-
-        // If expr
         IfExpression *ifexpr;
-
-        // Block
         Block *block;
-
-        // Function call
         FunctionCall *fcall;
-
         WhileExpression *whileexpr;
-
         UnitExpression *uexpr;
-
     } as;
 };
 
