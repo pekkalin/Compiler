@@ -72,10 +72,8 @@ typedef struct {
     size_t capacity;
 } TokenArray;
 
-// Palauttaa 0 = OK, !=0 = virhe
 int tokenize(const char *code, TokenArray *out_tokens);
-
-// Vapauttaa tokenien value:t ja taulukon
+const char *token_type_to_string(TokenType type);
 void token_array_free(TokenArray *arr);
 
 #ifdef __cplusplus

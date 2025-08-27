@@ -1,4 +1,5 @@
 #include "tokenizer.h"
+#include "p_memory.h"
 #include <regex.h>
 #include <stdio.h>
 #include <string.h>
@@ -51,6 +52,53 @@ static struct Rule RULES[] = {{TOK_WHITESPACE, "^[ \t]+", {0}},
                               {TOK_IDENTIFIER, "^[A-Za-z_][A-Za-z0-9_]*", {0}}};
 
 static const size_t N_RULES = COUNT_OF(RULES);
+
+const char *token_type_to_string(TokenType type) {
+    switch (type) {
+        case TOK_EOF: return "TOK_EOF";
+        case TOK_WHITESPACE: return "TOK_WHITESPACE";
+        case TOK_NEWLINE: return "TOK_NEWLINE";
+        case TOK_COMMENT: return "TOK_COMMENT";
+        case TOK_KEYWORD: return "TOK_KEYWORD";
+        case TOK_BOOL_LITERAL: return "TOK_BOOL_LITERAL";
+        case TOK_TYPE: return "TOK_TYPE";
+        case TOK_INT_LITERAL: return "TOK_INT_LITERAL";
+        case TOK_PLUS: return "TOK_PLUS";
+        case TOK_MINUS: return "TOK_MINUS";
+        case TOK_STAR: return "TOK_STAR";
+        case TOK_SLASH: return "TOK_SLASH";
+        case TOK_MOD: return "TOK_MOD";
+        case TOK_ASSIGN: return "TOK_ASSIGN";
+        case TOK_EQ: return "TOK_EQ";
+        case TOK_NEQ: return "TOK_NEQ";
+        case TOK_LTE: return "TOK_LTE";
+        case TOK_GTE: return "TOK_GTE";
+        case TOK_LT: return "TOK_LT";
+        case TOK_GT: return "TOK_GT";
+        case TOK_PUNCT: return "TOK_PUNCT";
+        case TOK_IDENTIFIER: return "TOK_IDENTIFIER";
+        case TOK_LPAREN: return "TOK_LPAREN";
+        case TOK_RPAREN: return "TOK_RPAREN";
+        case TOK_LBRACE: return "TOK_LBRACE";
+        case TOK_RBRACE: return "TOK_RBRACE";
+        case TOK_LBRACKET: return "TOK_LBRACKET";
+        case TOK_RBRACKET: return "TOK_RBRACKET";
+        case TOK_SEMICOLON: return "TOK_SEMICOLON";
+        case TOK_COMMA: return "TOK_COMMA";
+        case TOK_COLON: return "TOK_COLON";
+        case TOK_DOT: return "TOK_DOT";
+        case TOK_VAR: return "TOK_VAR";
+        case TOK_IF: return "TOK_IF";
+        case TOK_ELSE: return "TOK_ELSE";
+        case TOK_DO: return "TOK_DO";
+        case TOK_WHILE: return "TOK_WHILE";
+        case TOK_THEN: return "TOK_THEN";
+        case TOK_OR: return "TOK_OR";
+        case TOK_AND: return "TOK_AND";
+        case TOK_UNKNOWN: return "TOK_UNKNOWN";
+        default: return "UNKNOWN_TOKEN";
+    }
+}
 
 static int token_array_push(TokenArray *arr, Token tok) {
     if (arr->size == arr->capacity) {
@@ -131,8 +179,7 @@ int next_token(const char **p_inout, Loc *loc_inout, Token *out) {
             if (regexec(&RULES[i].re, p, 1, &m, 0) == 0 && m.rm_so == 0) {
                 int len = m.rm_eo - m.rm_so;
 
-                if (RULES[i].type == TOK_WHITESPACE || RULES[i].type == TOK_NEWLINE ||
-                    RULES[i].type == TOK_COMMENT) {
+                if (RULES[i].type == TOK_WHITESPACE || RULES[i].type == TOK_NEWLINE || RULES[i].type == TOK_COMMENT) {
                     advance_loc(&loc, p, (size_t) len);
                     p += len;
                     matched = 1;
@@ -141,11 +188,7 @@ int next_token(const char **p_inout, Loc *loc_inout, Token *out) {
 
                 out->loc = loc;
                 out->type = RULES[i].type;
-                // out->value = dup_n(p, (size_t)len);
-                out->value = strndup(p, (size_t) len);
-                if (NULL == out->value)
-                    return 1; // malloc epäonnistui
-
+                out->value = xstrndup(p, (size_t) len);
                 advance_loc(&loc, p, (size_t) len);
                 p += len;
 
@@ -158,17 +201,14 @@ int next_token(const char **p_inout, Loc *loc_inout, Token *out) {
         if (!matched) {
             out->loc = loc;
             out->type = TOK_UNKNOWN;
-            out->value = strndup(p, 1);
-
-            if (NULL == out->value) {
-                return 1;
-            }
+            out->value = xstrndup(p, 1);
 
             advance_loc(&loc, p, 1);
             p += 1;
 
             *p_inout = p;
             *loc_inout = loc;
+
             return 0;
         }
     }

@@ -55,7 +55,8 @@ typedef enum {
 
 typedef struct Expression Expression;
 
-typedef struct {
+typedef struct UnitExpression {
+    char unused; // TODO: fix
 } UnitExpression;
 
 typedef struct ExpressionArray {

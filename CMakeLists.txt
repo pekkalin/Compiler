@@ -20,6 +20,8 @@ add_library(parser
   src/util.c
   src/ast_json.c
   src/ast_visitor.c
+  src/p_error.c
+  src/p_memory.c
 )
 target_include_directories(parser PUBLIC ${CMAKE_SOURCE_DIR}/include)
 add_executable(app

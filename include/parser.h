@@ -7,8 +7,8 @@
 extern "C" {
 #endif
 #include "tokenizer.h"
-
-int parse(TokenArray* tokens);
+Token *peek(const TokenArray *tokens, size_t pos, size_t offset);
+int parse(TokenArray *tokens);
 
 #ifdef __cplusplus
 }
