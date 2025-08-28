@@ -1,6 +1,7 @@
 #include "ast_json.h"
 #include <ctype.h>
 #include <string.h>
+#include <p_error.h>
 
 static void put_indent(FILE *out, int n) {
     while (n-- > 0)
@@ -376,6 +377,154 @@ static void print_expr_json(const Expression *e, FILE *out, int ind, bool pretty
     }
 }
 
+/* ... put_indent, print_esc_str, print_expr_json jne. ... */
+
+/* ---- Virheiden JSON-apurit ---- */
+
+static const char *sev_to_str(ErrorSeverity s) {
+    switch (s) {
+        case SEV_ERROR: return "error";
+        case SEV_WARNING: return "warning";
+        default: return "unknown";
+    }
+}
+
+static const char *phase_to_str(ErrorPhase p) {
+    switch (p) {
+        case ERR_LEX: return "lex";
+        case ERR_PARSE: return "parse";
+        default: return "unknown";
+    }
+}
+
+static void print_error_json(const ParseError *e, FILE *out, int ind, bool pretty) {
+    fputc('{', out);
+    if (pretty)
+        fputc('\n', out);
+
+    if (pretty)
+        put_indent(out, ind + 2);
+    fputs("\"type\":\"Error\",", out);
+    if (pretty)
+        fputc('\n', out);
+
+    if (pretty)
+        put_indent(out, ind + 2);
+    fprintf(out, "\"line\":%d,", e ? e->loc.ln : 0);
+    if (pretty)
+        fputc('\n', out);
+
+    if (pretty)
+        put_indent(out, ind + 2);
+    fprintf(out, "\"column\":%d,", e ? e->loc.col : 0);
+    if (pretty)
+        fputc('\n', out);
+
+    if (pretty)
+        put_indent(out, ind + 2);
+    fputs("\"severity\":", out);
+    print_esc_str(out, e ? sev_to_str(e->sev) : "unknown");
+    fputc(',', out);
+    if (pretty)
+        fputc('\n', out);
+
+    if (pretty)
+        put_indent(out, ind + 2);
+    fputs("\"phase\":", out);
+    print_esc_str(out, e ? phase_to_str(e->phase) : "unknown");
+    fputc(',', out);
+    if (pretty)
+        fputc('\n', out);
+
+    if (pretty)
+        put_indent(out, ind + 2);
+    fputs("\"message\":", out);
+    print_esc_str(out, (e && e->msg) ? e->msg : "");
+    fputc(',', out);
+    if (pretty)
+        fputc('\n', out);
+
+    if (pretty)
+        put_indent(out, ind + 2);
+    fputs("\"got\":", out);
+    print_esc_str(out, (e && e->got) ? e->got : "");
+    fputc(',', out);
+    if (pretty)
+        fputc('\n', out);
+
+    if (pretty)
+        put_indent(out, ind + 2);
+    fputs("\"expected\":", out);
+    print_esc_str(out, (e && e->expected) ? e->expected : "");
+
+    if (pretty) {
+        fputc('\n', out);
+        put_indent(out, ind);
+    }
+    fputc('}', out);
+}
+
+static void print_error_array_json(FILE *out, const ErrorArray *errs, int ind, bool pretty) {
+    fputc('[', out);
+    if (errs && errs->size) {
+        if (pretty)
+            fputc('\n', out);
+        for (size_t i = 0; i < errs->size; ++i) {
+            if (pretty)
+                put_indent(out, ind + 2);
+            print_error_json(&errs->data[i], out, ind + 2, pretty);
+            if (i + 1 < errs->size)
+                fputc(',', out);
+            if (pretty)
+                fputc('\n', out);
+        }
+        if (pretty)
+            put_indent(out, ind);
+    }
+    fputc(']', out);
+}
+
 void ast_print_json(const Expression *root, FILE *out, bool pretty) {
     print_expr_json(root, out, 0, pretty);
+}
+
+void ast_print_errors_json(const ErrorArray *errs, FILE *out, bool pretty) {
+    print_error_array_json(out, errs, 0, pretty);
+}
+
+void ast_print_result_json(const Expression *root, const ErrorArray *errs, FILE *out, bool pretty) {
+    /* { "ok": bool, "errors": [...], "ast": {...} } */
+    fputc('{', out);
+    if (pretty)
+        fputc('\n', out);
+
+    /* ok */
+    if (pretty)
+        put_indent(out, 2);
+    fputs("\"ok\":", out);
+    fputs((errs && errs->size) ? "false" : "true", out);
+    fputc(',', out);
+    if (pretty)
+        fputc('\n', out);
+
+    /* errors */
+    if (pretty)
+        put_indent(out, 2);
+    fputs("\"errors\":", out);
+    print_error_array_json(out, errs, 2, pretty);
+    fputc(',', out);
+    if (pretty)
+        fputc('\n', out);
+
+    /* ast */
+    if (pretty)
+        put_indent(out, 2);
+    fputs("\"ast\":", out);
+    print_expr_json(root, out, 2, pretty);
+
+    if (pretty) {
+        fputc('\n', out);
+        put_indent(out, 0);
+    }
+    fputc('}', out);
 }

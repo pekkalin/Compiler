@@ -5,14 +5,14 @@
 #include <stddef.h>
 #include <stdbool.h>
 
-bool p_sync(TokenType type, TokenType *sync_types, size_t types_size) {
+bool p_sync(TokenType type, const TokenType *sync_types, size_t types_size) {
     for (size_t i = 0; i < types_size; i++) {
         if (type == sync_types[i]) {
             return true;
         }
-
-        return false;
     }
+
+    return false;
 }
 void panic(const TokenArray *tokens, size_t *pos, const TokenType *sync_types, size_t types_size) {
     Token *tok;
@@ -22,7 +22,7 @@ void panic(const TokenArray *tokens, size_t *pos, const TokenType *sync_types, s
             break;
         }
 
-        pos++;
+        (*pos)++;
     }
 }
 
@@ -32,7 +32,7 @@ void errors_init(ErrorArray *errs) {
     errs->capacity = 0;
 }
 
-void push_error(ErrorArray *errs, Loc loc, const char *msg, const char *got, const char *expected) {
+void push_error(ErrorArray *errs, Loc loc, const char *msg, const char *got, const char *expected, ErrorPhase phase) {
     if (errs->size == errs->capacity) {
         size_t newcap = errs->capacity == 0 ? 8 : errs->capacity * 2;
         errs->data = xrealloc(errs->data, newcap * sizeof(ParseError));
@@ -42,6 +42,8 @@ void push_error(ErrorArray *errs, Loc loc, const char *msg, const char *got, con
     ParseError *e = &errs->data[errs->size++];
 
     e->loc = loc;
+    e->sev = SEV_ERROR;
+    e->phase = phase;
     e->msg = xstrdup(msg);
     e->got = got ? xstrdup(got) : NULL;
     e->expected = expected ? xstrdup(expected) : NULL;

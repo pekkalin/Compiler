@@ -94,7 +94,7 @@ void test_mixed_program_examples(void) {
 }
 
 void test_invalid_missing_semicolon_in_block(void) {
-    TEST_CHECK(parse_ok("{ 1 2 }"));
+    TEST_CHECK(parse_ok("if a > b then {d x f }"));
 }
 
 void test_invalid_var_syntax(void) {
@@ -111,6 +111,7 @@ void test_unbalanced_parens_braces(void) {
 
 TEST_LIST = {{"literals_identifiers", test_literals_identifiers},
              {"unary_ops", test_unary_ops},
+             {"invalid_missing_semicolon_in_block", test_invalid_missing_semicolon_in_block},
              //     {"binary_precedence_and_assoc", test_binary_precedence_and_assoc},
              //    {"parentheses_and_calls", test_parentheses_calls},
              //    {"blocks_and_semicolons", test_blocks_semicolons},

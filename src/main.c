@@ -14,9 +14,10 @@ int main(void) {
                           "  }\n"
                           "  print_int(n);\n"
                           "}\n";
+    const char *faulsy = "if a > b then {d; x f }";
     TokenArray tokens = {0};
     ErrorArray errs = {0};
-    tokenize(collatz, &tokens, &errs);
+    tokenize(faulsy, &tokens, &errs);
     parse(&tokens, &errs);
 
     return 0;

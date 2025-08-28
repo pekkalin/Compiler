@@ -40,6 +40,7 @@
 #include "util.h"
 #include "p_error.h"
 #include "p_memory.h"
+#include "ast_json.h"
 
 Token *peek(const TokenArray *tokens, size_t pos, size_t offset) {
     size_t i = pos + offset;
@@ -84,9 +85,9 @@ int get_binding_power(TokenType type) {
     }
 }
 
-static Expression *parse_expression(const TokenArray *tokens, size_t *ppos, int bp);
+static Expression *parse_expression(const TokenArray *tokens, ErrorArray *errs, size_t *ppos, int bp);
 static int expression_array_push(ExpressionArray *arr, Expression *expr);
-static Expression *parse_var_decl(const TokenArray *tokens, size_t *ppos);
+static Expression *parse_var_decl(const TokenArray *tokens, ErrorArray *errs, size_t *ppos);
 
 static Expression *create_expression(void) {
     Expression *expr = xcalloc(1, sizeof(Expression));
@@ -193,23 +194,25 @@ static void init_expr_array(ExpressionArray *arr, size_t mincap) {
     arr->data = xcalloc(arr->capacity, sizeof *arr->data);
 }
 
-static int parse_block(const TokenArray *tokens, size_t *ppos, Block *b) {
+static int parse_block(const TokenArray *tokens, ErrorArray *errs, size_t *ppos, Block *b) {
     consume(tokens, ppos);
 
     ExpressionArray expr_arr;
     init_expr_array(&expr_arr, 0);
     size_t expr_count = 0;
     size_t sem_col_count = 0;
-    ErrorArray errs = {0};
-    errors_init(&errs);
+    // ErrorArray errs = {0};
+    // errors_init(&errs);
 
     while (peek(tokens, *ppos, 0)->type != TOK_RBRACE) {
         expr_count++;
-        Expression *expr = parse_expression(tokens, ppos, 0);
+        Expression *expr = parse_expression(tokens, errs, ppos, 0);
         Token *tok = peek(tokens, *ppos, 0);
         // If its not end of the block -> Check semicolon
         if (tok->type != TOK_RBRACE && tok->type != TOK_SEMICOLON) {
-            push_error(&errs, tok->loc, "missing ';' between expressions", token_type_to_string(tok->type), "';'");
+            // fprintf(stderr, "missing ; between expressions\n");
+            push_error(
+                errs, tok->loc, "missing ';' between expressions", token_type_to_string(tok->type), "';'", ERR_PARSE);
             panic(tokens, ppos, (TokenType[]) {TOK_SEMICOLON, TOK_RBRACE}, 2);
         }
 
@@ -271,7 +274,7 @@ static Expression *create_function_call(void) {
     return expr;
 }
 
-static Expression *parse_function_call(const TokenArray *tokens, size_t *ppos, char *func_name) {
+static Expression *parse_function_call(const TokenArray *tokens, ErrorArray *errs, size_t *ppos, char *func_name) {
     Expression *expr = create_function_call();
     expr->as.fcall->name = func_name;
     Token *t = peek(tokens, *ppos, 0);
@@ -287,7 +290,7 @@ static Expression *parse_function_call(const TokenArray *tokens, size_t *ppos, c
     }
 
     while (1) {
-        Expression *arg = parse_expression(tokens, ppos, 0);
+        Expression *arg = parse_expression(tokens, errs, ppos, 0);
 
         if (!arg) {
             fprintf(stderr, "Failed to parse function argument\n");
@@ -315,7 +318,7 @@ static Expression *parse_function_call(const TokenArray *tokens, size_t *ppos, c
     return expr;
 }
 
-static Expression *nud(const TokenArray *tokens, size_t *ppos, Token *t) {
+static Expression *nud(const TokenArray *tokens, ErrorArray *errs, size_t *ppos, Token *t) {
     if (t == NULL) {
         return NULL;
     }
@@ -331,21 +334,21 @@ static Expression *nud(const TokenArray *tokens, size_t *ppos, Token *t) {
 
             if (nxt != NULL && nxt->type == TOK_LPAREN) {
                 consume(tokens, ppos);
-                return parse_function_call(tokens, ppos, t->value);
+                return parse_function_call(tokens, errs, ppos, t->value);
             }
 
             return create_identifier(t->value);
         }
 
         case TOK_MINUS: {
-            Expression *expr = parse_expression(tokens, ppos, 80);
+            Expression *expr = parse_expression(tokens, errs, ppos, 80);
             char *op = "-";
 
             return create_unary_op(expr, op);
         }
 
         case TOK_LPAREN: {
-            Expression *expr = parse_expression(tokens, ppos, 0);
+            Expression *expr = parse_expression(tokens, errs, ppos, 0);
 
             if (peek(tokens, *ppos, 0)->type != TOK_RPAREN) {
                 fprintf(stderr, "Expected token )\n");
@@ -360,7 +363,7 @@ static Expression *nud(const TokenArray *tokens, size_t *ppos, Token *t) {
 
         case TOK_IF: {
             IfExpression *if_expr = xcalloc(1, sizeof(IfExpression));
-            Expression *cond = parse_expression(tokens, ppos, 0);
+            Expression *cond = parse_expression(tokens, errs, ppos, 0);
             if_expr->cond = cond;
             Token *t = peek(tokens, *ppos, 0);
 
@@ -380,9 +383,9 @@ static Expression *nud(const TokenArray *tokens, size_t *ppos, Token *t) {
             Token *lbrace = peek(tokens, *ppos, 0);
 
             if (lbrace->type == TOK_LBRACE) {
-                parse_block(tokens, ppos, then_block);
+                parse_block(tokens, errs, ppos, then_block);
             } else {
-                Expression *then_expr = parse_expression(tokens, ppos, 0);
+                Expression *then_expr = parse_expression(tokens, errs, ppos, 0);
                 //   printf("Then expression %s\n ", then_expr->as.ident->name);
                 ExpressionArray exparr;
                 init_expr_array(&exparr, 1);
@@ -403,9 +406,9 @@ static Expression *nud(const TokenArray *tokens, size_t *ppos, Token *t) {
                 consume(tokens, ppos);
 
                 if (lbrace->type == TOK_LBRACE) {
-                    parse_block(tokens, ppos, else_block);
+                    parse_block(tokens, errs, ppos, else_block);
                 } else {
-                    Expression *else_expr = parse_expression(tokens, ppos, 0);
+                    Expression *else_expr = parse_expression(tokens, errs, ppos, 0);
                     ExpressionArray exparr;
                     init_expr_array(&exparr, 1);
                     expression_array_push(&exparr, else_expr);
@@ -423,7 +426,7 @@ static Expression *nud(const TokenArray *tokens, size_t *ppos, Token *t) {
         }
 
         case TOK_WHILE: {
-            Expression *while_cond = parse_expression(tokens, ppos, 0);
+            Expression *while_cond = parse_expression(tokens, errs, ppos, 0);
 
             // Check that next token is do
             Token *t = peek(tokens, *ppos, 0);
@@ -444,9 +447,9 @@ static Expression *nud(const TokenArray *tokens, size_t *ppos, Token *t) {
             Token *lbrace = peek(tokens, *ppos, 0);
 
             if (lbrace->type == TOK_LBRACE) {
-                parse_block(tokens, ppos, do_block);
+                parse_block(tokens, errs, ppos, do_block);
             } else {
-                Expression *doexpr = parse_expression(tokens, ppos, 0);
+                Expression *doexpr = parse_expression(tokens, errs, ppos, 0);
                 ExpressionArray exparr;
                 init_expr_array(&exparr, 1);
                 expression_array_push(&exparr, doexpr);
@@ -458,13 +461,13 @@ static Expression *nud(const TokenArray *tokens, size_t *ppos, Token *t) {
             return while_expression;
         }
 
-        case TOK_VAR: return parse_var_decl(tokens, ppos);
+        case TOK_VAR: return parse_var_decl(tokens, errs, ppos);
 
         default: fprintf(stderr, "Unknown prefix: %d\n %s\n", t->type, t->value); exit(1);
     }
 }
 
-Expression *led(const TokenArray *tokens, Token *t, size_t *ppos, Expression *left) {
+Expression *led(const TokenArray *tokens, ErrorArray *errs, Token *t, size_t *ppos, Expression *left) {
     char *op;
 
     switch (t->type) {
@@ -484,7 +487,7 @@ Expression *led(const TokenArray *tokens, Token *t, size_t *ppos, Expression *le
     }
 
     int bp = get_binding_power(t->type);
-    Expression *right = parse_expression(tokens, ppos, bp);
+    Expression *right = parse_expression(tokens, errs, ppos, bp);
 
     if (right == NULL) {
         fprintf(stderr, "Missing right-hand side for operator '%s'\n", op);
@@ -496,7 +499,7 @@ Expression *led(const TokenArray *tokens, Token *t, size_t *ppos, Expression *le
     return create_binary_op(left, op, right);
 }
 
-static Expression *parse_expression(const TokenArray *tokens, size_t *ppos, int rbp) {
+static Expression *parse_expression(const TokenArray *tokens, ErrorArray *errs, size_t *ppos, int rbp) {
     Token *t = peek(tokens, *ppos, 0);
 
     if (t == NULL) {
@@ -505,19 +508,19 @@ static Expression *parse_expression(const TokenArray *tokens, size_t *ppos, int 
 
     consume(tokens, ppos);
 
-    Expression *left = nud(tokens, ppos, t);
+    Expression *left = nud(tokens, errs, ppos, t);
 
     t = peek(tokens, *ppos, 0);
 
-    while ((t = peek(tokens, *ppos, 0)) != NULL && get_binding_power(t->type) > rbp) {
+    while ((t = peek(tokens, *ppos, 0)) && t->type != TOK_EOF && get_binding_power(t->type) > rbp) {
         consume(tokens, ppos);
-        left = led(tokens, t, ppos, left);
+        left = led(tokens, errs, t, ppos, left);
     }
 
     return left;
 }
 
-static Expression *parse_var_decl(const TokenArray *tokens, size_t *ppos) {
+static Expression *parse_var_decl(const TokenArray *tokens, ErrorArray *errs, size_t *ppos) {
 
     if (peek(tokens, *ppos, 0)->type != TOK_IDENTIFIER) {
         fprintf(stderr, "Expected identifier after var\n");
@@ -536,7 +539,7 @@ static Expression *parse_var_decl(const TokenArray *tokens, size_t *ppos) {
     // Consume assign
     consume(tokens, ppos);
 
-    Expression *initzr = parse_expression(tokens, ppos, 0);
+    Expression *initzr = parse_expression(tokens, errs, ppos, 0);
 
     var_decl->as.vardecl->initzr = initzr;
 
@@ -549,10 +552,10 @@ int parse(TokenArray *tokens, ErrorArray *errs) {
     ExpressionArray expr_arr = {0};
     Expression *e;
 
-    while (peek(tokens, pos, 0) != NULL) {
+    while (peek(tokens, pos, 0)->type != TOK_EOF) {
         Token *t = peek(tokens, pos, 0);
 
-        e = parse_expression(tokens, &pos, 0);
+        e = parse_expression(tokens, errs, &pos, 0);
 
         t = peek(tokens, pos, 0);
 
@@ -574,9 +577,15 @@ int parse(TokenArray *tokens, ErrorArray *errs) {
     if (block != NULL) {
         block->exprs = expr_arr;
         Expression *uber = create_block_expression(block);
-        print_ast(uber);
+        ast_print_jsonln(uber, true);
+        if (errs) {
+            ast_print_errors_json(errs, stdout, true);
+        }
+
     } else {
-        print_ast(e);
+        ast_print_jsonln(e, true);
+        if (errs)
+            ast_print_errors_json(errs, stdout, true);
     }
 
     return 0;

@@ -149,7 +149,7 @@ void tokens_free(TokenArray *arr) {
         free(arr->data[i].value);
     }
 
-    free(arr->data);
+    // free(arr->data);
 }
 
 static void advance_loc(Loc *loc, const char *from, size_t len) {
@@ -202,7 +202,7 @@ int next_token(const char **p_inout, Loc *loc_inout, Token *out, ErrorArray *err
             out->loc = loc;
             out->type = TOK_UNKNOWN;
             out->value = xstrndup(p, 1);
-            push_error(errs, loc, "unknown character", out->value, "valid token");
+            push_error(errs, loc, "unknown character", out->value, "valid token", ERR_LEX);
             advance_loc(&loc, p, 1);
             p += 1;
             *p_inout = p;
@@ -246,12 +246,17 @@ int tokenize(const char *code, TokenArray *tokens, ErrorArray *errs) {
 
     while (next_token(&p, &loc, &tok, errs) != 1) {
         if (token_array_push(tokens, tok) != 0) {
-            token_free(&tok);
+            //  token_free(&tok);
             rules_free();
             return 1;
         }
     }
 
+    size_t len = tok.value ? strlen(tok.value) : 1;
+    Loc eof_loc = {.ln = tok.loc.ln, .col = tok.loc.col + (int) len};
+    Token eof = {.loc = eof_loc, .type = TOK_EOF, .value = NULL};
+    token_array_push(tokens, eof);
+    // tokens_free(tokens);
     rules_free();
 
     return 0;
