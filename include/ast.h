@@ -45,7 +45,8 @@ typedef enum {
     EXPR_FUNCTION_CALL,
     EXPR_VAR_DECL,
     EXPR_BLOCK,
-    EXPR_UNIT
+    EXPR_UNIT,
+    EXPR_ERROR
 } ExpressionKind;
 
 typedef enum {

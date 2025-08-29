@@ -15,7 +15,7 @@ typedef struct Parser {
     ErrorArray *errs;
 } Parser;
 
-Token *peek(const TokenArray *tokens, size_t pos, size_t offset);
+Token *peek(const TokenArray *tokens, size_t pos, int offset);
 int parse(TokenArray *tokens, ErrorArray *errs);
 
 #ifdef __cplusplus
