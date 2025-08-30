@@ -23,9 +23,15 @@ int main(void) {
 
     const char *paren = "(a);(b);(c);";
 
+    const char *vardecl = "var s 0; print_int(n)";
+
+    const char *binop = "(a < f);(g > h)";
+
+    const char *if_else_the = "if a < b else n = 3*n";
+
     TokenArray tokens = {0};
     ErrorArray errs = {0};
-    tokenize(paren, &tokens, &errs);
+    tokenize(if_else_the, &tokens, &errs);
     parse(&tokens, &errs);
 
     return 0;

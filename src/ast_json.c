@@ -270,6 +270,15 @@ static void print_expr_json(const Expression *e, FILE *out, int ind, bool pretty
     }
 
     switch (e->kind) {
+
+        case EXPR_ERROR:
+            fputc('{', out);
+            fputs("\"type\":\"Error\",\"value\":", out);
+            // print_esc_str(out, (e->as. && e->as.ident->name) ? e->as.ident->name : "(null)");
+            fputc('}', out);
+
+            break;
+
         case EXPR_LITERAL:
             fputc('{', out);
             fputs("\"type\":\"Literal\",\"value\":", out);
