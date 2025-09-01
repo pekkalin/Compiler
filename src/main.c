@@ -29,7 +29,7 @@ int main(void) {
 
     const char *if_else_the = "if a < b else n = 3*n";
 
-    const char *blocks = "{{b}}{g}";
+    const char *blocks = "{{b}};{g}";
 
     TokenArray tokens = {0};
     ErrorArray errs = {0};

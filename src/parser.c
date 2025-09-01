@@ -226,6 +226,13 @@ static Expression *parse_blocks(const TokenArray *tokens, ErrorArray *errs, size
 
     parse_block(tokens, errs, ppos, current->as.block);
 
+    Token *tok = peek(tokens, *ppos, 0);
+
+    // Consume semicolon if it is not last token in the top level
+    if (tok->type != TOK_EOF && tok->type == TOK_SEMICOLON && (peek(tokens, *ppos, 1)->type != TOK_EOF)) {
+        consume(tokens, ppos);
+    }
+
     return head;
 }
 
@@ -261,6 +268,7 @@ static int parse_block(const TokenArray *tokens, ErrorArray *errs, size_t *ppos,
 
     b->exprs = expr_arr;
 
+    // Consume all right braces and semicolons
     while (peek(tokens, *ppos, 0)->type == TOK_RBRACE) {
         consume(tokens, ppos);
     }
@@ -623,67 +631,70 @@ static Expression *parse_var_decl(const TokenArray *tokens, ErrorArray *errs, si
 
 int parse(TokenArray *tokens, ErrorArray *errs) {
     size_t pos = 0;
-    Block *block = NULL;
-    ExpressionArray expr_arr = {0};
-    Expression *e;
+    Block *top_level_block = NULL;
+    ExpressionArray top_level_expr_arr = {0};
+    Expression *top_level_expr = NULL;
+    init_expr_array(&top_level_expr_arr, 2);
 
     while (peek(tokens, pos, 0)->type != TOK_EOF) {
         Token *t = peek(tokens, pos, 0);
+        printf("Top level token %s\n ", t->value);
 
         // Parse blocks
         if (t->type == TOK_LBRACE) {
-            e = parse_blocks(tokens, errs, &pos);
+            while (peek(tokens, pos, 0)->type == TOK_LBRACE) {
+                printf("Parsing block\n");
+                Expression *block_expr = parse_blocks(tokens, errs, &pos);
+                expression_array_push(&top_level_expr_arr, block_expr);
+                // If we are at the end of top level expressions, check if last token was semicolon
+                if (peek(tokens, pos, 0)->type == TOK_SEMICOLON) {
+                    consume(tokens, &pos);
+                    expression_array_push(&top_level_expr_arr, create_unit_expression());
+                }
+            }
         }
 
         t = peek(tokens, pos, 0);
 
         if (t->type != TOK_EOF) {
-            e = parse_expression(tokens, errs, &pos, 0);
+            Expression *expr = parse_expression(tokens, errs, &pos, 0);
+            expression_array_push(&top_level_expr_arr, expr);
 
             t = peek(tokens, pos, 0);
 
             bool is_semicolon = false;
 
-            if (t->type != TOK_EOF && t->type != TOK_SEMICOLON) {
+            if (t->type != TOK_EOF && t->type != TOK_SEMICOLON && peek(tokens, pos, -1)->type != TOK_RBRACE) {
                 push_error(errs, t->loc, "expected semicolon", t->value, "';'", ERR_PARSE);
-                block = create_block();
-                init_expr_array(&expr_arr, 2);
             }
 
             // Source contains multiple top-level expressions.
             if (t->type == TOK_SEMICOLON) {
                 is_semicolon = true;
-
-                if (block == NULL) {
-                    block = create_block();
-                    init_expr_array(&expr_arr, 2);
-                }
-
                 consume(tokens, &pos);
             }
 
-            if (block != NULL) {
-                expression_array_push(&expr_arr, e);
-
-                if (peek(tokens, pos, 0)->type == TOK_EOF && is_semicolon) {
-                    expression_array_push(&expr_arr, create_unit_expression());
-                }
-
-                is_semicolon = false;
+            if (peek(tokens, pos, 0)->type == TOK_EOF && is_semicolon) {
+                expression_array_push(&top_level_expr_arr, create_unit_expression());
             }
+
+            is_semicolon = false;
         }
     }
 
-    if (block != NULL) {
-        block->exprs = expr_arr;
-        Expression *uber = create_block_expression(block);
-        ast_print_jsonln(uber, true);
+    if (top_level_expr_arr.size > 1) {
+        top_level_block = create_block();
+        top_level_block->exprs = top_level_expr_arr;
+        top_level_expr = create_block_expression(top_level_block);
+        ast_print_jsonln(top_level_expr, true);
+
         if (errs) {
             ast_print_errors_json(errs, stdout, true);
         }
 
     } else {
-        ast_print_jsonln(e, true);
+        printf("Printing expression\n");
+        ast_print_jsonln(top_level_expr_arr.data[0], true);
         if (errs)
             ast_print_errors_json(errs, stdout, true);
     }
