@@ -201,8 +201,36 @@ static void init_expr_array(ExpressionArray *arr, size_t mincap) {
     arr->data = xcalloc(arr->capacity, sizeof *arr->data);
 }
 
-static int parse_block(const TokenArray *tokens, ErrorArray *errs, size_t *ppos, Block *b) {
+static int parse_block(const TokenArray *tokens, ErrorArray *errs, size_t *ppos, Block *b);
+
+static Expression *parse_blocks(const TokenArray *tokens, ErrorArray *errs, size_t *ppos) {
     consume(tokens, ppos);
+
+    Block *block = create_block();
+    ExpressionArray expr_arr;
+    init_expr_array(&expr_arr, 0);
+    block->exprs = expr_arr;
+    Expression *head = create_block_expression(block);
+    Expression *current = head;
+
+    while (peek(tokens, *ppos, 0)->type == TOK_LBRACE) {
+        Block *next_block = create_block();
+        ExpressionArray next_expr_arr;
+        init_expr_array(&next_expr_arr, 0);
+        next_block->exprs = next_expr_arr;
+        Expression *next_block_expr = create_block_expression(next_block);
+        expression_array_push(&current->as.block->exprs, next_block_expr);
+        current = next_block_expr;
+        consume(tokens, ppos);
+    }
+
+    parse_block(tokens, errs, ppos, current->as.block);
+
+    return head;
+}
+
+static int parse_block(const TokenArray *tokens, ErrorArray *errs, size_t *ppos, Block *b) {
+    // consume(tokens, ppos);
 
     ExpressionArray expr_arr;
     init_expr_array(&expr_arr, 0);
@@ -233,7 +261,9 @@ static int parse_block(const TokenArray *tokens, ErrorArray *errs, size_t *ppos,
 
     b->exprs = expr_arr;
 
-    consume(tokens, ppos);
+    while (peek(tokens, *ppos, 0)->type == TOK_RBRACE) {
+        consume(tokens, ppos);
+    }
 
     return 0;
 }
@@ -600,38 +630,47 @@ int parse(TokenArray *tokens, ErrorArray *errs) {
     while (peek(tokens, pos, 0)->type != TOK_EOF) {
         Token *t = peek(tokens, pos, 0);
 
-        e = parse_expression(tokens, errs, &pos, 0);
+        // Parse blocks
+        if (t->type == TOK_LBRACE) {
+            e = parse_blocks(tokens, errs, &pos);
+        }
 
         t = peek(tokens, pos, 0);
 
-        bool is_semicolon = false;
+        if (t->type != TOK_EOF) {
+            e = parse_expression(tokens, errs, &pos, 0);
 
-        if (t->type != TOK_EOF && t->type != TOK_SEMICOLON) {
-            push_error(errs, t->loc, "expected semicolon", t->value, "';'", ERR_PARSE);
-            block = create_block();
-            init_expr_array(&expr_arr, 2);
-        }
+            t = peek(tokens, pos, 0);
 
-        // Source contains multiple top-level expressions.
-        if (t->type == TOK_SEMICOLON) {
-            is_semicolon = true;
+            bool is_semicolon = false;
 
-            if (block == NULL) {
+            if (t->type != TOK_EOF && t->type != TOK_SEMICOLON) {
+                push_error(errs, t->loc, "expected semicolon", t->value, "';'", ERR_PARSE);
                 block = create_block();
                 init_expr_array(&expr_arr, 2);
             }
 
-            consume(tokens, &pos);
-        }
+            // Source contains multiple top-level expressions.
+            if (t->type == TOK_SEMICOLON) {
+                is_semicolon = true;
 
-        if (block != NULL) {
-            expression_array_push(&expr_arr, e);
+                if (block == NULL) {
+                    block = create_block();
+                    init_expr_array(&expr_arr, 2);
+                }
 
-            if (peek(tokens, pos, 0)->type == TOK_EOF && is_semicolon) {
-                expression_array_push(&expr_arr, create_unit_expression());
+                consume(tokens, &pos);
             }
 
-            is_semicolon = false;
+            if (block != NULL) {
+                expression_array_push(&expr_arr, e);
+
+                if (peek(tokens, pos, 0)->type == TOK_EOF && is_semicolon) {
+                    expression_array_push(&expr_arr, create_unit_expression());
+                }
+
+                is_semicolon = false;
+            }
         }
     }
 

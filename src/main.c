@@ -29,9 +29,11 @@ int main(void) {
 
     const char *if_else_the = "if a < b else n = 3*n";
 
+    const char *blocks = "{{b}}{g}";
+
     TokenArray tokens = {0};
     ErrorArray errs = {0};
-    tokenize(if_else_the, &tokens, &errs);
+    tokenize(blocks, &tokens, &errs);
     parse(&tokens, &errs);
 
     return 0;
