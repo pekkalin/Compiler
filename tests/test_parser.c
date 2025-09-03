@@ -14,11 +14,11 @@ static int parse_ok(const char *src) {
     ErrorArray errs = {0};
     int tokOk = tokenize(src, &tks, &errs);
 
-    int rc = parse(&tks, &errs);
+    Expression *expr = parse(&tks, &errs);
 
     tokens_free(&tks);
 
-    return tokOk == 0 && rc == 0;
+    return tokOk == 0 && expr != NULL;
 }
 
 void test_literals_identifiers(void) {

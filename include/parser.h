@@ -3,6 +3,7 @@
 #define PARSER_H
 #include <stddef.h>
 #include "p_error.h"
+#include "ast.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -16,7 +17,7 @@ typedef struct Parser {
 } Parser;
 
 Token *peek(const TokenArray *tokens, size_t pos, int offset);
-int parse(TokenArray *tokens, ErrorArray *errs);
+Expression *parse(TokenArray *tokens, ErrorArray *errs);
 
 #ifdef __cplusplus
 }
