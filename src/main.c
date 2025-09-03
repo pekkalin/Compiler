@@ -29,11 +29,11 @@ int main(void) {
 
     const char *if_else_the = "if a < b else n = 3*n";
 
-    const char *blocks = "{{b; h; j }}{g;};";
-    const char *blocks_and_exprs = "{{b; h; j }}  (a < h) (d < j)";
+    const char *blocks = "{b; h; j; g;}{g;u};";
+    const char *blocks_and_exprs = "{{b; h; j; }}  (a < h) (d < j)";
 
     const char *basic_if = "if n > 3 then s else v";
-    const char *basic_if_then_block = "if n > 3 then s else v";
+    const char *basic_if_then_block = "if n > 3 then {s} else {v}";
 
     const char *whilee = "while n > 1 do {\n"
                          "  if n % 2 == 0 then {\n"
@@ -46,7 +46,7 @@ int main(void) {
 
     TokenArray tokens = {0};
     ErrorArray errs = {0};
-    tokenize(whilee, &tokens, &errs);
+    tokenize(blocks, &tokens, &errs);
     parse(&tokens, &errs);
 
     return 0;

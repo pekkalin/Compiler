@@ -201,82 +201,67 @@ static void init_expr_array(ExpressionArray *arr, size_t mincap) {
     arr->data = xcalloc(arr->capacity, sizeof *arr->data);
 }
 
-static int parse_block(const TokenArray *tokens, ErrorArray *errs, size_t *ppos, Block *b);
-
-static Expression *parse_blocks(const TokenArray *tokens, ErrorArray *errs, size_t *ppos) {
-    Token *what = consume(tokens, ppos);
-    printf("Consuming %s\n ", what->value);
-
-    Block *block = create_block();
-    ExpressionArray expr_arr;
-    init_expr_array(&expr_arr, 0);
-    block->exprs = expr_arr;
-    Expression *head = create_block_expression(block);
-    Expression *current = head;
-
-    while (peek(tokens, *ppos, 0)->type == TOK_LBRACE) {
-        Block *next_block = create_block();
-        ExpressionArray next_expr_arr;
-        init_expr_array(&next_expr_arr, 0);
-        next_block->exprs = next_expr_arr;
-        Expression *next_block_expr = create_block_expression(next_block);
-        expression_array_push(&current->as.block->exprs, next_block_expr);
-        current = next_block_expr;
-        consume(tokens, ppos);
-    }
-
-    printf("UUDESTAAN TÄNNE\n");
-    parse_block(tokens, errs, ppos, current->as.block);
-
-    Token *tok = peek(tokens, *ppos, 0);
-
-    // Consume semicolon if it is not last token in the top level
-    if (tok->type != TOK_EOF && tok->type == TOK_SEMICOLON && (peek(tokens, *ppos, 1)->type != TOK_EOF)) {
-        printf("CONSUMING SEMICOLON\n");
-        consume(tokens, ppos);
-    }
-
-    return head;
-}
-
-static int parse_block(const TokenArray *tokens, ErrorArray *errs, size_t *ppos, Block *b) {
-    // consume(tokens, ppos);
-
-    ExpressionArray expr_arr;
-    init_expr_array(&expr_arr, 0);
+static int parse_block(const TokenArray *tokens, ErrorArray *errs, size_t *ppos, Block *out_b) {
+    consume(tokens, ppos); // '{'
     size_t expr_count = 0;
     size_t sem_col_count = 0;
+    ExpressionArray expr_arr;
+    init_expr_array(&expr_arr, 0);
 
-    while (peek(tokens, *ppos, 0)->type != TOK_RBRACE) {
-        printf("Parsing expression again\n");
-        expr_count++;
-        Expression *expr = parse_expression(tokens, errs, ppos, 0);
-        Token *tok = peek(tokens, *ppos, 0);
-        // If its not end of the block -> Check semicolon. Semicolon is not required between blocks
-        if (tok->type != TOK_RBRACE && tok->type != TOK_SEMICOLON && peek(tokens, *ppos, -1)->type != TOK_RBRACE) {
-            push_error(errs, tok->loc, "missing ';' between expressions", token_type_to_string(tok->type), "';'", ERR_PARSE);
-            panic(tokens, ppos, (TokenType[]) {TOK_SEMICOLON, TOK_RBRACE}, 2);
-        }
+    for (;;) {
+        Token *t = peek(tokens, *ppos, 0);
 
-        expression_array_push(&expr_arr, expr);
+        if (t->type == TOK_RBRACE)
+            break; // End of the block
 
-        if (tok->type == TOK_SEMICOLON) {
-            sem_col_count++;
-            consume(tokens, ppos);
+        if (t->type == TOK_LBRACE) {
+            // Recursive inner block
+            Block *inner = create_block();
+            int err = parse_block(tokens, errs, ppos, inner);
+
+            if (err) {
+                /* TODO: errro handling + possible synchronization to anchor..*/
+            }
+
+            Expression *blk_expr = create_block_expression(inner);
+            expression_array_push(&expr_arr, blk_expr);
+
+            // Between blocks semicolon is not required, so consume if it exists
+            Token *after = peek(tokens, *ppos, 0);
+            if (after->type == TOK_SEMICOLON) {
+                consume(tokens, ppos);
+            }
+        } else {
+            // Just expression
+            expr_count++;
+            Expression *expr = parse_expression(tokens, errs, ppos, 0);
+            expression_array_push(&expr_arr, expr);
+            Token *after = peek(tokens, *ppos, 0);
+
+            // Check semicolon. Not required between blocks
+            if (after->type != TOK_RBRACE && after->type != TOK_LBRACE) {
+                if (after->type == TOK_SEMICOLON) {
+                    sem_col_count++;
+                    consume(tokens, ppos);
+                } else {
+                    push_error(errs, after->loc, "missing ';' between expressions", token_type_to_string(after->type), "';'", ERR_PARSE);
+                    panic(tokens, ppos, (TokenType[]) {TOK_SEMICOLON, TOK_RBRACE, TOK_LBRACE}, 3);
+                    // Try continue after sync
+                    Token *sync = peek(tokens, *ppos, 0);
+
+                    if (sync->type == TOK_SEMICOLON)
+                        consume(tokens, ppos);
+                }
+            }
         }
     }
 
-    if (sem_col_count == expr_count) {
+    if (expr_arr.size == sem_col_count) {
         expression_array_push(&expr_arr, create_unit_expression());
     }
 
-    b->exprs = expr_arr;
-
-    // Consume all right braces and semicolons
-    while (peek(tokens, *ppos, 0)->type == TOK_RBRACE) {
-        Token *consumed_rbrace = consume(tokens, ppos);
-        printf("Consumed right brace %s\n", consumed_rbrace);
-    }
+    consume(tokens, ppos); // '}'
+    out_b->exprs = expr_arr;
 
     return 0;
 }
@@ -452,52 +437,49 @@ static Expression *nud(const TokenArray *tokens, ErrorArray *errs, size_t *ppos,
             // Consume then
             consume(tokens, ppos);
 
-            Expression *then_block = NULL;
+            Block *then_block = create_block();
 
             // Check left brace
             Token *lbrace = peek(tokens, *ppos, 0);
 
             if (lbrace->type == TOK_LBRACE) {
-                then_block = parse_blocks(tokens, errs, ppos);
-                if_expr->then_block = then_block->as.block;
+                parse_block(tokens, errs, ppos, then_block);
             } else {
                 // In AST 'then' is allways a block, even it would contain only one expressions.
                 // Maybe it wouldn't need to be, but right now it is a design decision.
-                Block *then_block = create_block();
                 Expression *then_expr = parse_expression(tokens, errs, ppos, 0);
                 ExpressionArray exparr;
                 init_expr_array(&exparr, 1);
                 expression_array_push(&exparr, then_expr);
                 then_block->exprs = exparr;
-                if_expr->then_block = then_block;
             }
+
+            if_expr->then_block = then_block;
 
             // Peek else
             t = peek(tokens, *ppos, 0);
 
             // If we have else-block, it is not mandatory
             if (t->type == TOK_ELSE) {
-                Expression *else_block = NULL;
-                printf("Parsing else\n");
+                Block *else_block = create_block();
                 // Consume else
                 consume(tokens, ppos);
                 // Peek left brace
                 Token *lbrace = peek(tokens, *ppos, 0);
 
                 if (lbrace->type == TOK_LBRACE) {
-                    else_block = parse_blocks(tokens, errs, ppos);
-                    if_expr->else_block = else_block->as.block;
+                    parse_block(tokens, errs, ppos, else_block);
                 } else {
                     // In AST 'else' is allways a block, even it would contain only one expressions.
                     // Maybe it wouldn't need to be, but right now it is a design decision.
-                    Block *else_block = create_block();
                     Expression *else_expr = parse_expression(tokens, errs, ppos, 0);
                     ExpressionArray exparr;
                     init_expr_array(&exparr, 1);
                     expression_array_push(&exparr, else_expr);
                     else_block->exprs = exparr;
-                    if_expr->else_block = else_block;
                 }
+
+                if_expr->else_block = else_block;
             }
 
             Expression *expr = create_expression();
@@ -522,28 +504,23 @@ static Expression *nud(const TokenArray *tokens, ErrorArray *errs, size_t *ppos,
             // Consume do
             consume(tokens, ppos);
 
-            // Block *do_block = create_block();
+            Block *do_block = create_block();
             // Expression *do_block = NULL;
 
             // Check left brace
             Token *lbrace = peek(tokens, *ppos, 0);
 
-            Expression *while_expression = NULL;
-
             if (lbrace->type == TOK_LBRACE) {
-                Expression *do_block = parse_blocks(tokens, errs, ppos);
-                while_expression = create_while_expression(while_cond, do_block->as.block);
+                parse_block(tokens, errs, ppos, do_block);
             } else {
-                Block *do_block = create_block();
                 Expression *doexpr = parse_expression(tokens, errs, ppos, 0);
                 ExpressionArray exparr;
                 init_expr_array(&exparr, 1);
                 expression_array_push(&exparr, doexpr);
                 do_block->exprs = exparr;
-                while_expression = create_while_expression(while_cond, do_block);
             }
 
-            // Expression *while_expression = create_while_expression(while_cond, do_block->as.block);
+            Expression *while_expression = create_while_expression(while_cond, do_block);
 
             return while_expression;
         }
@@ -655,14 +632,13 @@ Expression *parse(TokenArray *tokens, ErrorArray *errs) {
 
     while (peek(tokens, pos, 0)->type != TOK_EOF) {
         Token *t = peek(tokens, pos, 0);
-        printf("Top level token %s\n ", t->value);
 
         // Parse blocks
         if (t->type == TOK_LBRACE) {
             while (peek(tokens, pos, 0)->type == TOK_LBRACE) {
-                printf("Parsing block\n");
-                Expression *block_expr = parse_blocks(tokens, errs, &pos);
-                expression_array_push(&top_level_expr_arr, block_expr);
+                Block *block = create_block();
+                parse_block(tokens, errs, &pos, block);
+                expression_array_push(&top_level_expr_arr, create_block_expression(block));
                 // If we are at the end of top level expressions, check if last token was semicolon
                 if (peek(tokens, pos, 0)->type == TOK_SEMICOLON) {
                     consume(tokens, &pos);
@@ -675,11 +651,8 @@ Expression *parse(TokenArray *tokens, ErrorArray *errs) {
 
         if (t->type != TOK_EOF) {
             Expression *expr = parse_expression(tokens, errs, &pos, 0);
-            printf("RETURN\n");
             expression_array_push(&top_level_expr_arr, expr);
-
             t = peek(tokens, pos, 0);
-
             bool is_semicolon = false;
 
             if (t->type != TOK_EOF && t->type != TOK_SEMICOLON && peek(tokens, pos, -1)->type != TOK_RBRACE) {
