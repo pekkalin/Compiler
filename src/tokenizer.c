@@ -17,6 +17,7 @@ struct Rule {
 static struct Rule RULES[] = {{TOK_WHITESPACE, "^[ \t]+", {0}},
                               {TOK_NEWLINE, "^\n+", {0}},
                               {TOK_COMMENT, "^(//|#)[^\n]*", {0}},
+                              {TOK_NOT, "^not", {0}},
                               {TOK_VAR, "^var", {0}},
                               {TOK_IF, "^if", {0}},
                               {TOK_ELSE, "^else", {0}},
@@ -88,6 +89,7 @@ const char *token_type_to_string(TokenType type) {
         case TOK_COMMA: return "TOK_COMMA";
         case TOK_COLON: return "TOK_COLON";
         case TOK_DOT: return "TOK_DOT";
+        case TOK_NOT: return "TOK_NOT";
         case TOK_VAR: return "TOK_VAR";
         case TOK_IF: return "TOK_IF";
         case TOK_ELSE: return "TOK_ELSE";

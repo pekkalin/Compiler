@@ -42,7 +42,7 @@ int main(void) {
                          "    n = 3*n + 1\n"
                          "  }\n"
                          "  }";
-    const char *minusoneminus = "-1-";
+    const char *minusoneminus = "not not  2";
 
     TokenArray tokens = {0};
     ErrorArray errs = {0};

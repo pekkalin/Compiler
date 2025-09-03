@@ -41,7 +41,7 @@ void test_binary_precedence_and_assoc(void) {
     TEST_CHECK(parse_ok("1 + 2 * 3 - 4"));
     TEST_CHECK(parse_ok("(1 + 2) * 3"));
     TEST_CHECK(parse_ok("1 * 2 + 3 * 4"));
-    // TEST_CHECK(parse_ok("1 < 2 and 3 < 4 or 5 == 5"));
+    TEST_CHECK(parse_ok("1 < 2 and 3 < 4 or 5 == 5"));
 
     /* Assosiatiivisuus: = oikealle, muut vasemmalle */
     TEST_CHECK(parse_ok("a = b = 1"));

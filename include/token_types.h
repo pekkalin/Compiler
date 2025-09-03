@@ -20,6 +20,7 @@ typedef enum {
     TOK_INT_LITERAL,
     TOK_PLUS,
     TOK_MINUS,
+    TOK_NOT,
     TOK_STAR,
     TOK_SLASH,
     TOK_MOD,

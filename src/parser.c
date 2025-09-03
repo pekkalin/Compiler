@@ -401,6 +401,14 @@ static Expression *nud(const TokenArray *tokens, ErrorArray *errs, size_t *ppos,
 
             return create_unary_op(expr, op);
         }
+
+        case TOK_NOT: {
+            Expression *expr = parse_expression(tokens, errs, ppos, 80);
+            char *op = "not";
+
+            return create_unary_op(expr, op);
+        }
+
         // For example (a > b)
         case TOK_LPAREN: {
             Expression *expr = parse_expression(tokens, errs, ppos, 0);
