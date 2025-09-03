@@ -27,7 +27,7 @@ int main(void) {
 
     const char *binop = "(a < f);(g > h)";
 
-    const char *if_else_the = "if a < b else n = 3*n";
+    const char *if_else_the = "if a < b then {print_int(4)} else {n = 3*n}";
 
     const char *blocks = "{b; h; j; g;}{g;u};";
     const char *blocks_and_exprs = "{{b; h; j; }}  (a < h) (d < j)";
@@ -37,16 +37,16 @@ int main(void) {
 
     const char *whilee = "while n > 1 do {\n"
                          "  if n % 2 == 0 then {\n"
-                         "    n = n / 2;\n"
+                         "    n = n / 2\n"
                          "  } else {\n"
-                         "    n = 3*n + 1;\n"
+                         "    n = 3*n + 1\n"
                          "  }\n"
-                         ";\n"
                          "  }";
+    const char *minusoneminus = "-1-";
 
     TokenArray tokens = {0};
     ErrorArray errs = {0};
-    tokenize(blocks, &tokens, &errs);
+    tokenize(minusoneminus, &tokens, &errs);
     parse(&tokens, &errs);
 
     return 0;

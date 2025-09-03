@@ -239,7 +239,7 @@ static int parse_block(const TokenArray *tokens, ErrorArray *errs, size_t *ppos,
             Token *after = peek(tokens, *ppos, 0);
 
             // Check semicolon. Not required between blocks
-            if (after->type != TOK_RBRACE && after->type != TOK_LBRACE) {
+            if (after->type != TOK_RBRACE && after->type != TOK_LBRACE && peek(tokens, *ppos, -1)->type != TOK_RBRACE) {
                 if (after->type == TOK_SEMICOLON) {
                     sem_col_count++;
                     consume(tokens, ppos);
@@ -557,6 +557,7 @@ Expression *led(const TokenArray *tokens, ErrorArray *errs, Token *t, size_t *pp
     }
 
     int bp = get_binding_power(t->type);
+
     Expression *right = parse_expression(tokens, errs, ppos, bp);
 
     if (right->kind == EXPR_ERROR) {
@@ -569,14 +570,16 @@ Expression *led(const TokenArray *tokens, ErrorArray *errs, Token *t, size_t *pp
 static Expression *parse_expression(const TokenArray *tokens, ErrorArray *errs, size_t *ppos, int rbp) {
     Token *t = peek(tokens, *ppos, 0);
 
+    if (t->type == TOK_EOF) {
+        push_error(errs, t->loc, "unexpected end of expression", token_type_to_string(t->type), "expression", ERR_PARSE);
+        return create_error_expr();
+    }
+
     consume(tokens, ppos);
-
     Expression *left = nud(tokens, errs, ppos, t);
-
     t = peek(tokens, *ppos, 0);
 
     while ((t = peek(tokens, *ppos, 0)) && t->type != TOK_EOF && get_binding_power(t->type) > rbp) {
-        consume(tokens, ppos);
         left = led(tokens, errs, t, ppos, left);
     }
 
