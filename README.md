@@ -67,7 +67,7 @@ syntax tree as JSON instead of running the program:
 ./build/app --ast examples/collatz.txt
 ```
 
-The exit code is 0 on success, 1 on a syntax or runtime error and 2 on wrong usage.
+The exit code is 0 on success, 1 on a syntax, type or runtime error and 2 on wrong usage.
 
 ### Run the tests
 
@@ -79,6 +79,7 @@ You can also run the test binaries directly:
 
 ```bash
 ./build/tests/unit_tests
+./build/tests/type_checker_tests
 ./build/tests/interpreter_tests
 ```
 

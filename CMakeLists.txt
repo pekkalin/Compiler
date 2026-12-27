@@ -17,6 +17,7 @@ include_directories(${CMAKE_SOURCE_DIR}/include)
 add_library(parser
   src/tokenizer.c
   src/parser.c
+  src/type_checker.c
   src/interpreter.c
   src/util.c
   src/ast_json.c

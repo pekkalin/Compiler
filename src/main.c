@@ -8,6 +8,7 @@
 #include "p_memory.h"
 #include "parser.h"
 #include "tokenizer.h"
+#include "type_checker.h"
 
 // Reads a whole file as a string. Returns NULL and prints a message on failure.
 static char *read_file(const char *path) {
@@ -87,10 +88,14 @@ int main(int argc, char **argv) {
         ast_print_jsonln(root, true);
     } else if (ok) {
         Value result;
+        TypeError type_err;
         RuntimeError err;
-        ok = interpret(root, stdin, stdout, &result, &err);
 
-        if (!ok) {
+        if (!type_check(root, &type_err)) {
+            ok = false;
+            fprintf(stderr, "%s:%d:%d: type error: %s\n", path, type_err.loc.ln, type_err.loc.col, type_err.msg);
+        } else if (!interpret(root, stdin, stdout, &result, &err)) {
+            ok = false;
             fflush(stdout); // Keep the program's output before the error message
             fprintf(stderr, "%s:%d:%d: runtime error: %s\n", path, err.loc.ln, err.loc.col, err.msg);
         }

@@ -13,7 +13,10 @@ The following grammar uses **EBNF** notation: - `[]` = optional - `{}` =
 zero or more repetitions
 
 ``` ebnf
-Program        ::= Expression [ ";" ]
+Program        ::= ExprList
+
+ExprList       ::= [ Expression { Separator Expression } [ ";" ] ]
+Separator      ::= ";" | (* nothing, if the previous expression ends in "}" *)
 
 Expression     ::= Literal
                  | Identifier
@@ -30,7 +33,7 @@ Literal        ::= IntegerLiteral | BooleanLiteral
 IntegerLiteral ::= Digit { Digit }
 BooleanLiteral ::= "true" | "false"
 
-Identifier     ::= Letter { Letter | Digit | "_" }
+Identifier     ::= ( Letter | "_" ) { Letter | Digit | "_" }
 
 UnaryExpr      ::= ("-" | "not") Expression
 
@@ -41,7 +44,7 @@ BinaryOp       ::= "+" | "-" | "*" | "/" | "%"
 
 ParenExpr      ::= "(" Expression ")"
 
-Block          ::= "{" { Expression ";" } [ Expression [ ";" ] ] "}"
+Block          ::= "{" ExprList "}"
 
 VarDecl        ::= "var" Identifier [ ":" Type ] "=" Expression
 Type           ::= "Int" | "Bool" | "Unit"
@@ -94,7 +97,7 @@ Lookup proceeds from the current context outward to parents.
     operator.
 -   **Logical and/or**: short-circuit evaluation.
 -   **Block `{ ... }`**: create child context; evaluate each expression;
-    return last expression's value (or `unit` if trailing `;`).
+    return last expression's value (or `unit` if empty or trailing `;`).
 -   **Var declaration `var ID = E`**: add new local; initialize with
     value of `E`; return `unit`.
 -   **If**: evaluate condition; execute branch accordingly; in `if-then`
@@ -106,8 +109,8 @@ Lookup proceeds from the current context outward to parents.
 
 ### Program Execution
 
-The program consists of a single top-level expression, evaluated in an
-initial context with built-in functions available.
+The top-level expressions are evaluated in order like the contents of a
+block, with the built-in functions available in the parent context.
 
 ------------------------------------------------------------------------
 
@@ -119,11 +122,55 @@ initial context with built-in functions available.
 
 ------------------------------------------------------------------------
 
-## 4. Notes
+## 4. Type Checking
+
+The program is type-checked after parsing. If it has a type error, it is
+not run.
+
+The types are `Int`, `Bool` and `Unit`. Every expression has exactly one
+type:
+
+| Expression              | Requirements                              | Type                                                            |
+| ----------------------- | ----------------------------------------- | --------------------------------------------------------------- |
+| integer literal         |                                           | `Int`                                                           |
+| `true`, `false`         |                                           | `Bool`                                                          |
+| identifier              | declared variable                         | type of the variable                                            |
+| `-a`                    | `a: Int`                                  | `Int`                                                           |
+| `not a`                 | `a: Bool`                                 | `Bool`                                                          |
+| `+`, `-`, `*`, `/`, `%` | both operands `Int`                       | `Int`                                                           |
+| `<`, `<=`, `>`, `>=`    | both operands `Int`                       | `Bool`                                                          |
+| `==`, `!=`              | operands have the same type               | `Bool`                                                          |
+| `and`, `or`             | both operands `Bool`                      | `Bool`                                                          |
+| `x = e`                 | `e` has the type of `x`                   | type of `x`                                                     |
+| `var x = e`             |                                           | `Unit`                                                          |
+| `var x: T = e`          | `e: T`                                    | `Unit`                                                          |
+| `if c then a`           | `c: Bool`                                 | `Unit`                                                          |
+| `if c then a else b`    | `c: Bool`; `a` and `b` have the same type | type of `a`                                                     |
+| `while c do a`          | `c: Bool`                                 | `Unit`                                                          |
+| block                   |                                           | type of its last expression, or `Unit` if empty or trailing `;` |
+| function call           | arguments match the parameters            | return type                                                     |
+
+-   A variable gets its type from its declaration, and the type never
+    changes. The variable is visible after its declaration until the end
+    of the enclosing block.
+-   Declaring the same name twice in one block is an error. An inner
+    block may redeclare a name from an outer one.
+-   The branches of `if` and the body of `while` are always blocks of
+    their own, even without braces.
+-   A function name can only be called, not used as a value.
+
+The built-in functions have the types:
+
+-   `print_int(Int): Unit`
+-   `print_bool(Bool): Unit`
+-   `read_int(): Int`
+
+------------------------------------------------------------------------
+
+## 5. Notes
 
 -   Arbitrary whitespace is allowed between tokens.
 -   Line comments: `#` or `//` until end of line.
--   This specification does not include type-checking rules.
 
 ------------------------------------------------------------------------
 
