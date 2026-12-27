@@ -2,8 +2,8 @@
  * Tree-walking interpreter, see section 2 of SPECIFICATION.md.
  *
  * Every eval function returns false on a runtime error, in which case the
- * message has been written to the interpreter's error buffer and evaluation
- * must stop.
+ * message and its location have been stored in the interpreter's error and
+ * evaluation must stop.
  */
 #include "interpreter.h"
 #include <ctype.h>
@@ -27,8 +27,7 @@ typedef struct Context {
 typedef struct Interpreter {
     FILE *in;
     FILE *out;
-    char *err;
-    size_t err_size;
+    RuntimeError *err;
 } Interpreter;
 
 static const Value UNIT = {.kind = VAL_UNIT};
@@ -54,11 +53,12 @@ static const char *kind_name(ValueKind kind) {
     return "unknown";
 }
 
-static bool fail(Interpreter *in, const char *fmt, ...) {
+static bool fail(Interpreter *in, Loc loc, const char *fmt, ...) {
     va_list args;
     va_start(args, fmt);
-    vsnprintf(in->err, in->err_size, fmt, args);
+    vsnprintf(in->err->msg, sizeof in->err->msg, fmt, args);
     va_end(args);
+    in->err->loc = loc;
 
     return false;
 }
@@ -112,7 +112,7 @@ static bool eval_bool(Interpreter *in, Context *ctx, const Expression *e, const 
     }
 
     if (v.kind != VAL_BOOL) {
-        return fail(in, "%s must be Bool, got %s", what, kind_name(v.kind));
+        return fail(in, e->loc, "%s must be Bool, got %s", what, kind_name(v.kind));
     }
 
     *out = v.as.b;
@@ -134,7 +134,7 @@ static bool eval_block(Interpreter *in, Context *parent, const Block *b, Value *
     return ok;
 }
 
-static bool eval_unary(Interpreter *in, Context *ctx, const UnaryOp *u, Value *out) {
+static bool eval_unary(Interpreter *in, Context *ctx, Loc loc, const UnaryOp *u, Value *out) {
     Value v;
 
     if (strcmp(u->op, "not") == 0) {
@@ -154,11 +154,11 @@ static bool eval_unary(Interpreter *in, Context *ctx, const UnaryOp *u, Value *o
     }
 
     if (v.kind != VAL_INT) {
-        return fail(in, "operand of unary '-' must be Int, got %s", kind_name(v.kind));
+        return fail(in, u->operand->loc, "operand of unary '-' must be Int, got %s", kind_name(v.kind));
     }
 
     if (v.as.i == INT64_MIN) {
-        return fail(in, "integer overflow in unary '-'");
+        return fail(in, loc, "integer overflow in unary '-'");
     }
 
     *out = int_value(-v.as.i);
@@ -168,7 +168,7 @@ static bool eval_unary(Interpreter *in, Context *ctx, const UnaryOp *u, Value *o
 
 static bool eval_assign(Interpreter *in, Context *ctx, const BinaryOp *b, Value *out) {
     if (b->left->kind != EXPR_IDENTIFIER) {
-        return fail(in, "left side of '=' must be an identifier");
+        return fail(in, b->left->loc, "left side of '=' must be an identifier");
     }
 
     if (!eval(in, ctx, b->right, out)) {
@@ -179,7 +179,7 @@ static bool eval_assign(Interpreter *in, Context *ctx, const BinaryOp *b, Value 
     Local *l = lookup(ctx, name);
 
     if (!l) {
-        return fail(in, "assignment to undefined variable '%s'", name);
+        return fail(in, b->left->loc, "assignment to undefined variable '%s'", name);
     }
 
     l->value = *out;
@@ -187,11 +187,11 @@ static bool eval_assign(Interpreter *in, Context *ctx, const BinaryOp *b, Value 
     return true;
 }
 
-static bool eval_equality(Interpreter *in, const char *op, Value l, Value r, Value *out) {
+static bool eval_equality(Interpreter *in, Loc loc, const char *op, Value l, Value r, Value *out) {
     bool equal = true; // All units are equal
 
     if (l.kind != r.kind || l.kind == VAL_FUNCTION) {
-        return fail(in, "cannot compare %s and %s with '%s'", kind_name(l.kind), kind_name(r.kind), op);
+        return fail(in, loc, "cannot compare %s and %s with '%s'", kind_name(l.kind), kind_name(r.kind), op);
     }
 
     if (l.kind == VAL_INT) {
@@ -205,7 +205,7 @@ static bool eval_equality(Interpreter *in, const char *op, Value l, Value r, Val
     return true;
 }
 
-static bool eval_int_op(Interpreter *in, const char *op, int64_t l, int64_t r, Value *out) {
+static bool eval_int_op(Interpreter *in, Loc loc, const char *op, int64_t l, int64_t r, Value *out) {
     int64_t res = 0;
     bool overflow = false;
 
@@ -227,7 +227,7 @@ static bool eval_int_op(Interpreter *in, const char *op, int64_t l, int64_t r, V
     }
 
     if ((op[0] == '/' || op[0] == '%') && r == 0) {
-        return fail(in, "division by zero in '%s'", op);
+        return fail(in, loc, "division by zero in '%s'", op);
     }
 
     switch (op[0]) {
@@ -239,11 +239,11 @@ static bool eval_int_op(Interpreter *in, const char *op, int64_t l, int64_t r, V
             res = overflow ? 0 : l / r;
             break;
         case '%': res = r == -1 ? 0 : l % r; break; // INT64_MIN % -1 is undefined in C
-        default: return fail(in, "unknown operator '%s'", op);
+        default: return fail(in, loc, "unknown operator '%s'", op);
     }
 
     if (overflow) {
-        return fail(in, "integer overflow in '%s'", op);
+        return fail(in, loc, "integer overflow in '%s'", op);
     }
 
     *out = int_value(res);
@@ -251,7 +251,7 @@ static bool eval_int_op(Interpreter *in, const char *op, int64_t l, int64_t r, V
     return true;
 }
 
-static bool eval_binary(Interpreter *in, Context *ctx, const BinaryOp *b, Value *out) {
+static bool eval_binary(Interpreter *in, Context *ctx, Loc loc, const BinaryOp *b, Value *out) {
     const char *op = b->op;
 
     if (strcmp(op, "=") == 0) {
@@ -285,14 +285,14 @@ static bool eval_binary(Interpreter *in, Context *ctx, const BinaryOp *b, Value 
     }
 
     if (strcmp(op, "==") == 0 || strcmp(op, "!=") == 0) {
-        return eval_equality(in, op, l, r, out);
+        return eval_equality(in, loc, op, l, r, out);
     }
 
     if (l.kind != VAL_INT || r.kind != VAL_INT) {
-        return fail(in, "operands of '%s' must be Int, got %s and %s", op, kind_name(l.kind), kind_name(r.kind));
+        return fail(in, loc, "operands of '%s' must be Int, got %s and %s", op, kind_name(l.kind), kind_name(r.kind));
     }
 
-    return eval_int_op(in, op, l.as.i, r.as.i, out);
+    return eval_int_op(in, loc, op, l.as.i, r.as.i, out);
 }
 
 static bool eval_if(Interpreter *in, Context *ctx, const IfExpression *e, Value *out) {
@@ -334,7 +334,7 @@ static bool eval_while(Interpreter *in, Context *ctx, const WhileExpression *e, 
     }
 }
 
-static bool eval_var_decl(Interpreter *in, Context *ctx, const VariableDecl *d, Value *out) {
+static bool eval_var_decl(Interpreter *in, Context *ctx, Loc loc, const VariableDecl *d, Value *out) {
     Value v;
 
     if (!eval(in, ctx, d->initzr, &v)) {
@@ -342,7 +342,7 @@ static bool eval_var_decl(Interpreter *in, Context *ctx, const VariableDecl *d, 
     }
 
     if (find_local(ctx, d->name)) {
-        return fail(in, "variable '%s' is already declared in this block", d->name);
+        return fail(in, loc, "variable '%s' is already declared in this block", d->name);
     }
 
     define(ctx, d->name, v);
@@ -353,13 +353,13 @@ static bool eval_var_decl(Interpreter *in, Context *ctx, const VariableDecl *d, 
 
 /* ---- Built-in functions ---- */
 
-static bool read_int(Interpreter *in, Value *out) {
+static bool read_int(Interpreter *in, Loc loc, Value *out) {
     char *line = NULL;
     size_t cap = 0;
 
     if (getline(&line, &cap, in->in) < 0) {
         free(line);
-        return fail(in, "read_int: unexpected end of input");
+        return fail(in, loc, "read_int: unexpected end of input");
     }
 
     char *end;
@@ -375,7 +375,7 @@ static bool read_int(Interpreter *in, Value *out) {
     free(line);
 
     if (!ok) {
-        return fail(in, "read_int: input is not a 64-bit integer");
+        return fail(in, loc, "read_int: input is not a 64-bit integer");
     }
 
     *out = int_value(v);
@@ -383,21 +383,21 @@ static bool read_int(Interpreter *in, Value *out) {
     return true;
 }
 
-static bool call_builtin(Interpreter *in, BuiltinFunction fn, const char *name, const Value *arg, size_t argc, Value *out) {
+static bool call_builtin(Interpreter *in, BuiltinFunction fn, Loc loc, const FunctionCall *c, const Value *arg, Value *out) {
     size_t arity = fn == FN_READ_INT ? 0 : 1;
 
-    if (argc != arity) {
-        return fail(in, "'%s' expects %zu argument(s), got %zu", name, arity, argc);
+    if (c->args.size != arity) {
+        return fail(in, loc, "'%s' expects %zu argument(s), got %zu", c->name, arity, c->args.size);
     }
 
     if (fn == FN_READ_INT) {
-        return read_int(in, out);
+        return read_int(in, loc, out);
     }
 
     ValueKind expected = fn == FN_PRINT_INT ? VAL_INT : VAL_BOOL;
 
     if (arg->kind != expected) {
-        return fail(in, "argument of '%s' must be %s, got %s", name, kind_name(expected), kind_name(arg->kind));
+        return fail(in, c->args.data[0]->loc, "argument of '%s' must be %s, got %s", c->name, kind_name(expected), kind_name(arg->kind));
     }
 
     if (fn == FN_PRINT_INT) {
@@ -411,15 +411,15 @@ static bool call_builtin(Interpreter *in, BuiltinFunction fn, const char *name, 
     return true;
 }
 
-static bool eval_call(Interpreter *in, Context *ctx, const FunctionCall *c, Value *out) {
+static bool eval_call(Interpreter *in, Context *ctx, Loc loc, const FunctionCall *c, Value *out) {
     const Local *l = lookup(ctx, c->name);
 
     if (!l) {
-        return fail(in, "undefined function '%s'", c->name);
+        return fail(in, loc, "undefined function '%s'", c->name);
     }
 
     if (l->value.kind != VAL_FUNCTION) {
-        return fail(in, "'%s' is not a function", c->name);
+        return fail(in, loc, "'%s' is not a function", c->name);
     }
 
     // Evaluating the arguments may reassign the callee, so take its value first
@@ -438,7 +438,7 @@ static bool eval_call(Interpreter *in, Context *ctx, const FunctionCall *c, Valu
         }
     }
 
-    return call_builtin(in, fn, c->name, &first, c->args.size, out);
+    return call_builtin(in, fn, loc, c, &first, out);
 }
 
 static bool eval(Interpreter *in, Context *ctx, const Expression *e, Value *out) {
@@ -451,7 +451,7 @@ static bool eval(Interpreter *in, Context *ctx, const Expression *e, Value *out)
             const Local *l = lookup(ctx, e->as.ident->name);
 
             if (!l) {
-                return fail(in, "undefined variable '%s'", e->as.ident->name);
+                return fail(in, e->loc, "undefined variable '%s'", e->as.ident->name);
             }
 
             *out = l->value;
@@ -460,21 +460,21 @@ static bool eval(Interpreter *in, Context *ctx, const Expression *e, Value *out)
         }
 
         case EXPR_UNIT: *out = UNIT; return true;
-        case EXPR_UNARY: return eval_unary(in, ctx, e->as.unop, out);
-        case EXPR_BINARY: return eval_binary(in, ctx, e->as.binop, out);
+        case EXPR_UNARY: return eval_unary(in, ctx, e->loc, e->as.unop, out);
+        case EXPR_BINARY: return eval_binary(in, ctx, e->loc, e->as.binop, out);
         case EXPR_IF: return eval_if(in, ctx, e->as.ifexpr, out);
         case EXPR_WHILE: return eval_while(in, ctx, e->as.whileexpr, out);
-        case EXPR_FUNCTION_CALL: return eval_call(in, ctx, e->as.fcall, out);
-        case EXPR_VAR_DECL: return eval_var_decl(in, ctx, e->as.vardecl, out);
+        case EXPR_FUNCTION_CALL: return eval_call(in, ctx, e->loc, e->as.fcall, out);
+        case EXPR_VAR_DECL: return eval_var_decl(in, ctx, e->loc, e->as.vardecl, out);
         case EXPR_BLOCK: return eval_block(in, ctx, e->as.block, out);
         case EXPR_ERROR: break;
     }
 
-    return fail(in, "cannot evaluate a program with syntax errors");
+    return fail(in, e->loc, "cannot evaluate a program with syntax errors");
 }
 
-bool interpret(const Expression *root, FILE *in, FILE *out, Value *result, char *err, size_t err_size) {
-    Interpreter interp = {.in = in, .out = out, .err = err, .err_size = err_size};
+bool interpret(const Expression *root, FILE *in, FILE *out, Value *result, RuntimeError *err) {
+    Interpreter interp = {.in = in, .out = out, .err = err};
     Context globals = {0};
     *result = UNIT;
 

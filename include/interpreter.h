@@ -31,12 +31,17 @@ typedef struct Value {
     } as;
 } Value;
 
+typedef struct RuntimeError {
+    Loc loc;
+    char msg[256];
+} RuntimeError;
+
 /*
  * Evaluates a program. Built-in functions read from 'in' and print to 'out'.
  * Returns true and stores the program's value in 'result' on success. On a
- * runtime error returns false and writes a message to 'err' (err_size bytes).
+ * runtime error returns false and fills in 'err'.
  */
-bool interpret(const Expression *root, FILE *in, FILE *out, Value *result, char *err, size_t err_size);
+bool interpret(const Expression *root, FILE *in, FILE *out, Value *result, RuntimeError *err);
 
 #ifdef __cplusplus
 }

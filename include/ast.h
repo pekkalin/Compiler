@@ -30,6 +30,7 @@
 #define AST_H
 #include <stddef.h>
 #include <stdbool.h>
+#include "token_types.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -118,6 +119,7 @@ typedef struct VariableDecl {
 
 struct Expression {
     ExpressionKind kind;
+    Loc loc; // The operator of a binary expression, otherwise the first token
     union {
         VariableDecl *vardecl;
         Literal *lit;

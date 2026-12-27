@@ -266,6 +266,32 @@ void test_error_node_json(void) {
     TEST_CHECK(strcmp(buf, "{\"type\":\"Error\"}") == 0);
 }
 
+static int at(const Expression *e, int ln, int col) {
+    return e != NULL && e->loc.ln == ln && e->loc.col == col;
+}
+
+void test_expression_locations(void) {
+    size_t errs = 0;
+    Expression *e = parse_src("var x = 1;\n{ foo(-x); }\nif x then 2\nelse while a do b;", &errs);
+    TEST_ASSERT(errs == 0 && e->kind == EXPR_BLOCK && e->as.block->exprs.size == 4);
+    Expression **top = e->as.block->exprs.data;
+    TEST_CHECK(at(e, 1, 1));
+    TEST_CHECK(at(top[0], 1, 1));
+    TEST_CHECK(at(top[0]->as.vardecl->initzr, 1, 9));
+    TEST_CHECK(at(top[1], 2, 1));
+    TEST_CHECK(at(top[2], 3, 1));
+    TEST_CHECK(at(top[2]->as.ifexpr->else_block->exprs.data[0], 4, 6));
+    TEST_CHECK(top[3]->kind == EXPR_UNIT && top[3]->loc.ln == 4);
+
+    Expression **inner = top[1]->as.block->exprs.data;
+    TEST_CHECK(at(inner[0], 2, 3));
+    TEST_CHECK(at(inner[0]->as.fcall->args.data[0], 2, 7));
+    TEST_CHECK(at(inner[1], 2, 12)); /* implicit unit: the closing brace */
+
+    e = parse_src("(a) + b", &errs);
+    TEST_CHECK(errs == 0 && at(e, 1, 5) && at(e->as.binop->left, 1, 2) && at(e->as.binop->right, 1, 7));
+}
+
 TEST_LIST = {{"literals_identifiers", test_literals_identifiers},
              {"unary_ops", test_unary_ops},
              {"binary_precedence_and_assoc", test_binary_precedence_and_assoc},
@@ -277,6 +303,7 @@ TEST_LIST = {{"literals_identifiers", test_literals_identifiers},
              {"if_while", test_if_while},
              {"mixed_program_examples", test_mixed_program_examples},
 
+             {"expression_locations", test_expression_locations},
              {"int_range", test_int_range},
              {"keyword_prefixes", test_keyword_prefixes},
              {"block_expressions", test_block_expressions},

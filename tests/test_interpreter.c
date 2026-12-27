@@ -6,7 +6,7 @@
 #include "tokenizer.h"
 
 static char output[1024];
-static char error[256];
+static RuntimeError error;
 
 /* Runs a program with the given input. Leaves its output in 'output' and any error in 'error'. */
 static bool run(const char *src, const char *input, Value *result) {
@@ -22,8 +22,8 @@ static bool run(const char *src, const char *input, Value *result) {
     TEST_ASSERT(in != NULL && out != NULL);
     fputs(input, in);
     rewind(in);
-    error[0] = '\0';
-    bool ok = interpret(root, in, out, result, error, sizeof error);
+    error = (RuntimeError) {0};
+    bool ok = interpret(root, in, out, result, &error);
     rewind(out);
     output[fread(output, 1, sizeof output - 1, out)] = '\0';
     fclose(in);
@@ -36,36 +36,36 @@ static void check_int(const char *src, int64_t expected) {
     Value v;
     bool ok = run(src, "", &v);
     TEST_CHECK_(ok && v.kind == VAL_INT && v.as.i == expected, "%s", src);
-    TEST_MSG("error: %s", error);
+    TEST_MSG("error: %s", error.msg);
 }
 
 static void check_bool(const char *src, bool expected) {
     Value v;
     bool ok = run(src, "", &v);
     TEST_CHECK_(ok && v.kind == VAL_BOOL && v.as.b == expected, "%s", src);
-    TEST_MSG("error: %s", error);
+    TEST_MSG("error: %s", error.msg);
 }
 
 static void check_unit(const char *src) {
     Value v;
     bool ok = run(src, "", &v);
     TEST_CHECK_(ok && v.kind == VAL_UNIT, "%s", src);
-    TEST_MSG("error: %s", error);
+    TEST_MSG("error: %s", error.msg);
 }
 
 static void check_output(const char *src, const char *input, const char *expected) {
     Value v;
     bool ok = run(src, input, &v);
     TEST_CHECK_(ok && strcmp(output, expected) == 0, "%s", src);
-    TEST_MSG("output: %s, error: %s", output, error);
+    TEST_MSG("output: %s, error: %s", output, error.msg);
 }
 
 /* A runtime error whose message contains the given text */
 static void check_error(const char *src, const char *input, const char *expected) {
     Value v;
     bool ok = run(src, input, &v);
-    TEST_CHECK_(!ok && strstr(error, expected) != NULL, "%s", src);
-    TEST_MSG("error: %s", error);
+    TEST_CHECK_(!ok && strstr(error.msg, expected) != NULL, "%s", src);
+    TEST_MSG("error: %s", error.msg);
 }
 
 void test_arithmetic(void) {
@@ -160,6 +160,37 @@ void test_runtime_errors(void) {
     TEST_CHECK(strcmp(output, "1\n") == 0);
 }
 
+static void check_error_at(const char *src, int ln, int col) {
+    Value v;
+    bool ok = run(src, "", &v);
+    TEST_CHECK_(!ok && error.loc.ln == ln && error.loc.col == col, "%s", src);
+    TEST_MSG("error: %d:%d: %s", error.loc.ln, error.loc.col, error.msg);
+}
+
+void test_error_locations(void) {
+    /* Binary expressions are located at the operator */
+    check_error_at("var a = 1;\n\n  a + 10 / 0", 3, 10);
+    check_error_at("1 + true", 1, 3);
+    check_error_at("1 ==\n true", 1, 3);
+    check_error_at("1 +\n  x", 2, 3);
+    check_error_at("var a = 1;\nb = a", 2, 1);
+    check_error_at("var a = 1;\n{};\nvar a = 2", 3, 1);
+    /* Operands and conditions are located at the offending expression */
+    check_error_at("true and 1", 1, 10);
+    check_error_at("not 1", 1, 5);
+    check_error_at("-true", 1, 2);
+    check_error_at("2 * -(-9223372036854775807 - 1)", 1, 5);
+    check_error_at("if\n 1 then 2", 2, 2);
+    check_error_at("while {1;} do 2", 1, 7);
+    /* Calls */
+    check_error_at("1;\n print_int(true)", 2, 12);
+    check_error_at("1;\n print_int()", 2, 2);
+    check_error_at("1;\n foo(1)", 2, 2);
+    check_error_at("print_int(read_int())", 1, 11);
+    /* Inside a loop and a branch */
+    check_error_at("var i = 1;\r\nwhile true do {\r\n  if i == 1 then { 1 / 0 }\r\n}", 3, 22);
+}
+
 TEST_LIST = {{"arithmetic", test_arithmetic},
              {"comparison_and_logic", test_comparison_and_logic},
              {"short_circuit", test_short_circuit},
@@ -168,4 +199,5 @@ TEST_LIST = {{"arithmetic", test_arithmetic},
              {"if_and_while", test_if_and_while},
              {"builtins", test_builtins},
              {"runtime_errors", test_runtime_errors},
+             {"error_locations", test_error_locations},
              {NULL, NULL}};

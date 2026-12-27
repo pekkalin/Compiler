@@ -87,12 +87,12 @@ int main(int argc, char **argv) {
         ast_print_jsonln(root, true);
     } else if (ok) {
         Value result;
-        char err[256];
-        ok = interpret(root, stdin, stdout, &result, err, sizeof err);
+        RuntimeError err;
+        ok = interpret(root, stdin, stdout, &result, &err);
 
         if (!ok) {
             fflush(stdout); // Keep the program's output before the error message
-            fprintf(stderr, "%s: runtime error: %s\n", path, err);
+            fprintf(stderr, "%s:%d:%d: runtime error: %s\n", path, err.loc.ln, err.loc.col, err.msg);
         }
     }
 
