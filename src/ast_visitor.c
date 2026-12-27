@@ -39,8 +39,8 @@ void ast_walk_expr(AstVisitor *v, const Expression *e) {
         case EXPR_IF:
             if (e->as.ifexpr) {
                 ast_walk_expr(v, e->as.ifexpr->cond);
-                ast_walk_expr(v, e->as.ifexpr->then_block);
-                ast_walk_expr(v, e->as.ifexpr->else_block);
+                ast_walk_block(v, e->as.ifexpr->then_block);
+                ast_walk_block(v, e->as.ifexpr->else_block);
             }
             break;
 

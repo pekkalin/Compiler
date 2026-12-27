@@ -14,7 +14,7 @@ struct Rule {
     regex_t re;
 };
 
-static struct Rule RULES[] = {{TOK_WHITESPACE, "^[ \t]+", {0}},
+static struct Rule RULES[] = {{TOK_WHITESPACE, "^[ \t\r]+", {0}},
                               {TOK_NEWLINE, "^\n+", {0}},
                               {TOK_COMMENT, "^(//|#)[^\n]*", {0}},
                               {TOK_NOT, "^not", {0}},
@@ -154,6 +154,10 @@ void tokens_free(TokenArray *arr) {
     // free(arr->data);
 }
 
+static bool is_ident_char(char c) {
+    return isalnum((unsigned char) c) || c == '_';
+}
+
 static void advance_loc(Loc *loc, const char *from, size_t len) {
     for (size_t i = 0; i < len; i++) {
         if (from[i] == '\n') {
@@ -177,9 +181,21 @@ int next_token(const char **p_inout, Loc *loc_inout, Token *out, ErrorArray *err
 
         int matched = 0;
 
+        // No token spans lines, so match only up to the end of the line. Otherwise every
+        // regexec call would scan the rest of the source.
+        size_t span = *p == '\n' ? strspn(p, "\n") : strcspn(p, "\n");
+
         for (size_t i = 0; i < N_RULES; i++) {
-            if (regexec(&RULES[i].re, p, 1, &m, 0) == 0 && m.rm_so == 0) {
-                int len = m.rm_eo - m.rm_so;
+            m.rm_so = 0;
+            m.rm_eo = (regoff_t) span;
+
+            if (regexec(&RULES[i].re, p, 1, &m, REG_STARTEND) == 0 && m.rm_so == 0) {
+                int len = (int) (m.rm_eo - m.rm_so);
+
+                // A keyword must not be a prefix of a longer identifier, e.g. "order" is not "or" + "der"
+                if (isalpha((unsigned char) *p) && RULES[i].type != TOK_IDENTIFIER && is_ident_char(p[len])) {
+                    continue;
+                }
 
                 if (RULES[i].type == TOK_WHITESPACE || RULES[i].type == TOK_NEWLINE || RULES[i].type == TOK_COMMENT) {
                     advance_loc(&loc, p, (size_t) len);

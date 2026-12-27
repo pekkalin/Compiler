@@ -5,20 +5,44 @@
 #include "parser.h"
 #include "ast.h"
 #include "tokenizer.h"
+#include "ast_json.h"
+#include "ast_visitor.h"
 
 struct ErrorArray;
 
-static int parse_ok(const char *src) {
-    printf("Running tests\n");
+/* Parses the source. The AST owns its strings, so the tokens can be freed right away. */
+static Expression *parse_src(const char *src, size_t *err_count) {
     TokenArray tks = {0};
     ErrorArray errs = {0};
-    int tokOk = tokenize(src, &tks, &errs);
+    int rc = tokenize(src, &tks, &errs);
+    TEST_ASSERT(rc == 0);
 
     Expression *expr = parse(&tks, &errs);
-
+    *err_count = errs.size;
+    errors_free(&errs);
     tokens_free(&tks);
 
-    return tokOk == 0 && expr != NULL;
+    return expr;
+}
+
+/* Parsing succeeds without any errors */
+static int parse_ok(const char *src) {
+    size_t err_count = 0;
+    Expression *expr = parse_src(src, &err_count);
+
+    return expr != NULL && err_count == 0;
+}
+
+/* Parsing terminates cleanly and reports at least one error */
+static int parse_fails(const char *src) {
+    size_t err_count = 0;
+    parse_src(src, &err_count);
+
+    return err_count > 0;
+}
+
+static int is_binary(const Expression *e, const char *op) {
+    return e != NULL && e->kind == EXPR_BINARY && strcmp(e->as.binop->op, op) == 0;
 }
 
 void test_literals_identifiers(void) {
@@ -47,6 +71,41 @@ void test_binary_precedence_and_assoc(void) {
     TEST_CHECK(parse_ok("a = b = 1"));
     TEST_CHECK(parse_ok("1 - 2 - 3"));
     TEST_CHECK(parse_ok("1 / 2 / 3"));
+}
+
+void test_binary_tree_shape(void) {
+    size_t errs = 0;
+    Expression *e = parse_src("1 + 2 * 3", &errs);
+    TEST_ASSERT(errs == 0 && is_binary(e, "+"));
+    TEST_CHECK(is_binary(e->as.binop->right, "*"));
+
+    e = parse_src("1 - 2 - 3", &errs);
+    TEST_ASSERT(errs == 0 && is_binary(e, "-"));
+    TEST_CHECK(is_binary(e->as.binop->left, "-"));
+
+    e = parse_src("a = b = 1", &errs);
+    TEST_ASSERT(errs == 0 && is_binary(e, "="));
+    TEST_CHECK(is_binary(e->as.binop->right, "="));
+
+    e = parse_src("a or b and c", &errs);
+    TEST_ASSERT(errs == 0 && is_binary(e, "or"));
+    TEST_CHECK(is_binary(e->as.binop->right, "and"));
+
+    e = parse_src("a and b or c", &errs);
+    TEST_ASSERT(errs == 0 && is_binary(e, "or"));
+    TEST_CHECK(is_binary(e->as.binop->left, "and"));
+}
+
+void test_var_decl_type(void) {
+    size_t errs = 0;
+    Expression *e = parse_src("var x: Int = 1 + 2", &errs);
+    TEST_ASSERT(errs == 0 && e->kind == EXPR_VAR_DECL);
+    TEST_CHECK(strcmp(e->as.vardecl->type_name, "Int") == 0);
+    TEST_CHECK(is_binary(e->as.vardecl->initzr, "+"));
+
+    e = parse_src("var x = 1", &errs);
+    TEST_ASSERT(errs == 0 && e->kind == EXPR_VAR_DECL);
+    TEST_CHECK(e->as.vardecl->type_name == NULL);
 }
 
 void test_parentheses_calls(void) {
@@ -94,33 +153,141 @@ void test_mixed_program_examples(void) {
 
 void test_invalid_missing_semicolon_in_block(void) {
     TEST_CHECK(parse_ok("if a > b then {d; x; f }"));
+    TEST_CHECK(parse_fails("if a > b then {d; x f }"));
 }
 
 void test_invalid_var_syntax(void) {
-    TEST_CHECK(parse_ok("var = 3"));       // not implemented yet
-    TEST_CHECK(parse_ok("var x: = 3"));    // not implemented yet
-    TEST_CHECK(parse_ok("var x Int = 3")); // not implemented yet
+    TEST_CHECK(parse_fails("var = 3"));
+    TEST_CHECK(parse_fails("var x: = 3"));
+    TEST_CHECK(parse_fails("var x Int = 3"));
+    TEST_CHECK(parse_fails("{ var = 3 }"));
+    TEST_CHECK(parse_fails("{ var x: = 3; x }"));
 }
 
 void test_unbalanced_parens_braces(void) {
-    TEST_CHECK(parse_ok("(1 + 2"));
-    TEST_CHECK(parse_ok("{ 1; 2 "));
-    TEST_CHECK(parse_ok("if true then { 1; "));
+    TEST_CHECK(parse_fails("(1 + 2"));
+    TEST_CHECK(parse_fails("{"));
+    TEST_CHECK(parse_fails("{ 1; 2 "));
+    TEST_CHECK(parse_fails("{ { 1 }"));
+    TEST_CHECK(parse_fails("if true then { 1; "));
+    TEST_CHECK(parse_fails("foo(1,)"));
+    TEST_CHECK(parse_fails("foo(1"));
+    TEST_CHECK(parse_fails("{ foo(1; 2 }"));
+}
+
+void test_int_range(void) {
+    size_t errs = 0;
+    Expression *e = parse_src("3000000000", &errs);
+    TEST_CHECK(errs == 0 && e->as.lit->value.i == 3000000000LL);
+    e = parse_src("9223372036854775807", &errs);
+    TEST_CHECK(errs == 0 && e->as.lit->value.i == 9223372036854775807LL);
+    TEST_CHECK(parse_fails("9223372036854775808"));
+}
+
+void test_keyword_prefixes(void) {
+    const char *names[] = {"order", "android", "notx", "iffy", "double", "variable", "elsewhere", "trueish", "Integer", "do_it", "if1"};
+
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+        size_t errs = 0;
+        Expression *e = parse_src(names[i], &errs);
+        TEST_CASE(names[i]);
+        TEST_ASSERT(errs == 0 && e->kind == EXPR_IDENTIFIER);
+        TEST_CHECK(strcmp(e->as.ident->name, names[i]) == 0);
+    }
+
+    TEST_CHECK(parse_ok("not(x)"));
+}
+
+/* The block has n expressions, and the last one is (or is not) unit */
+static int block_shape(const char *src, size_t n, bool ends_in_unit) {
+    size_t errs = 0;
+    Expression *e = parse_src(src, &errs);
+
+    if (errs != 0 || e->kind != EXPR_BLOCK || e->as.block->exprs.size != n) {
+        return 0;
+    }
+
+    return (e->as.block->exprs.data[n - 1]->kind == EXPR_UNIT) == ends_in_unit;
+}
+
+void test_block_expressions(void) {
+    size_t errs = 0;
+    Expression *e = parse_src("x = {1}", &errs);
+    TEST_ASSERT(errs == 0 && is_binary(e, "="));
+    TEST_CHECK(e->as.binop->right->kind == EXPR_BLOCK);
+
+    e = parse_src("{1} + 2", &errs);
+    TEST_ASSERT(errs == 0 && is_binary(e, "+"));
+    TEST_CHECK(e->as.binop->left->kind == EXPR_BLOCK);
+
+    TEST_CHECK(parse_ok("foo({1})"));
+    TEST_CHECK(block_shape("{}", 1, true));
+    TEST_CHECK(block_shape("{ {1} }", 1, false));
+    TEST_CHECK(block_shape("{ {1}; }", 2, true));
+    TEST_CHECK(block_shape("{ {1} x; }", 3, true));
+    TEST_CHECK(block_shape("{ if a then {1}; }", 2, true));
+    TEST_CHECK(block_shape("{ if a then {1} b }", 2, false));
+    TEST_CHECK(parse_fails("{ a {b} }"));
+}
+
+void test_assignment_target(void) {
+    TEST_CHECK(parse_fails("1 = 2"));
+    TEST_CHECK(parse_fails("a + b = 2"));
+    TEST_CHECK(parse_fails("foo() = 2"));
+}
+
+void test_crlf(void) {
+    TEST_CHECK(parse_ok("var x = 1;\r\n# comment\r\nx\r\n"));
+}
+
+static void count_identifiers(AstVisitor *v, const Expression *e) {
+    if (e->kind == EXPR_IDENTIFIER) {
+        (*(int *) v->userdata)++;
+    }
+}
+
+void test_visitor_if_branches(void) {
+    size_t errs = 0;
+    int count = 0;
+    AstVisitor v = {.userdata = &count, .pre = count_identifiers, .post = NULL};
+    ast_walk_expr(&v, parse_src("if a then { b; c } else d", &errs));
+    TEST_CHECK(errs == 0 && count == 4);
+}
+
+void test_error_node_json(void) {
+    size_t errs = 0;
+    char buf[64] = {0};
+    FILE *f = tmpfile();
+    TEST_ASSERT(f != NULL);
+    ast_print_json(parse_src(")", &errs), f, false);
+    rewind(f);
+    TEST_CHECK(fgets(buf, sizeof buf, f) != NULL);
+    fclose(f);
+    TEST_CHECK(strcmp(buf, "{\"type\":\"Error\"}") == 0);
 }
 
 TEST_LIST = {{"literals_identifiers", test_literals_identifiers},
              {"unary_ops", test_unary_ops},
-             {"invalid_missing_semicolon_in_block", test_invalid_missing_semicolon_in_block},
-             // {"binary_precedence_and_assoc", test_binary_precedence_and_assoc},
-             //    {"parentheses_and_calls", test_parentheses_calls},
-             //    {"blocks_and_semicolons", test_blocks_semicolons},
-             //    {"var_decl_top_and_block", test_var_decl_top_and_block},
-             //    {"if_while", test_if_while},
-             //    {"mixed_program_examples", test_mixed_program_examples},
+             {"binary_precedence_and_assoc", test_binary_precedence_and_assoc},
+             {"binary_tree_shape", test_binary_tree_shape},
+             {"parentheses_and_calls", test_parentheses_calls},
+             {"blocks_and_semicolons", test_blocks_semicolons},
+             {"var_decl_top_and_block", test_var_decl_top_and_block},
+             {"var_decl_type", test_var_decl_type},
+             {"if_while", test_if_while},
+             {"mixed_program_examples", test_mixed_program_examples},
+
+             {"int_range", test_int_range},
+             {"keyword_prefixes", test_keyword_prefixes},
+             {"block_expressions", test_block_expressions},
+             {"assignment_target", test_assignment_target},
+             {"crlf", test_crlf},
+             {"visitor_if_branches", test_visitor_if_branches},
+             {"error_node_json", test_error_node_json},
 
              /* Robustisuus: parseri ei saa kaatua virhesyötteillä */
-             // {"invalid_missing_semicolon_in_block", test_invalid_missing_semicolon_in_block},
-             // {"invalid_var_syntax", test_invalid_var_syntax},
-             // {"unbalanced_parens_braces", test_unbalanced_parens_braces},
+             {"invalid_missing_semicolon_in_block", test_invalid_missing_semicolon_in_block},
+             {"invalid_var_syntax", test_invalid_var_syntax},
+             {"unbalanced_parens_braces", test_unbalanced_parens_braces},
 
              {NULL, NULL}};

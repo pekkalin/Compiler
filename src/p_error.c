@@ -18,7 +18,8 @@ void panic(const TokenArray *tokens, size_t *pos, const TokenType *sync_types, s
     Token *tok;
 
     while ((tok = peek(tokens, *pos, 0)) != NULL) {
-        if (p_sync(tok->type, sync_types, types_size)) {
+        // Never skip past EOF, callers rely on peek() returning a token
+        if (tok->type == TOK_EOF || p_sync(tok->type, sync_types, types_size)) {
             break;
         }
 

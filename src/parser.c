@@ -31,6 +31,7 @@
  */
 
 #include "parser.h"
+#include <errno.h>
 #include <stdio.h>
 #include <stddef.h>
 #include <string.h>
@@ -40,7 +41,6 @@
 #include "util.h"
 #include "p_error.h"
 #include "p_memory.h"
-#include "ast_json.h"
 
 Token *peek(const TokenArray *tokens, size_t pos, int offset) {
     int i = pos + offset;
@@ -67,7 +67,7 @@ static Token *consume(const TokenArray *tokens, size_t *ppos) {
 int get_binding_power(TokenType type) {
     switch (type) {
         case TOK_ASSIGN: return 10;
-        case TOK_OR: return 30;
+        case TOK_OR: return 20;
         case TOK_AND: return 30;
         case TOK_EQ: return 40;
         case TOK_NEQ: return 40;
@@ -111,11 +111,17 @@ static Expression *create_unit_expression(void) {
     return expr;
 }
 
-static Expression *create_int_literal(char *value) {
+static Expression *create_int_literal(const Token *t, ErrorArray *errs) {
     Expression *expr = create_expression();
     Literal *lit = xcalloc(1, sizeof(Literal));
     lit->kind = LIT_INT;
-    lit->value.i = atoi(value);
+    errno = 0;
+    lit->value.i = strtoll(t->value, NULL, 10);
+
+    if (errno == ERANGE) {
+        push_error(errs, t->loc, "integer literal out of range", t->value, "64-bit signed integer", ERR_PARSE);
+    }
+
     expr->kind = EXPR_LITERAL;
     expr->as.lit = lit;
 
@@ -126,6 +132,7 @@ static Expression *create_bool_literal(const char *text) {
     Expression *expr = create_expression();
     Literal *lit = xcalloc(1, sizeof(Literal));
     lit->kind = LIT_BOOL;
+    expr->kind = EXPR_LITERAL;
 
     if (strcmp(text, "true") == 0) {
         lit->value.b = true;
@@ -141,7 +148,7 @@ static Expression *create_bool_literal(const char *text) {
 static Expression *create_identifier(char *value) {
     Expression *expr = create_expression();
     Identifier *ident = xcalloc(1, sizeof(Identifier));
-    ident->name = value;
+    ident->name = xstrdup(value);
     expr->kind = EXPR_IDENTIFIER;
     expr->as.ident = ident;
 
@@ -201,66 +208,48 @@ static void init_expr_array(ExpressionArray *arr, size_t mincap) {
     arr->data = xcalloc(arr->capacity, sizeof *arr->data);
 }
 
+// Parses block contents and the closing '}'. The caller has already consumed the opening '{'.
 static int parse_block(const TokenArray *tokens, ErrorArray *errs, size_t *ppos, Block *out_b) {
-    consume(tokens, ppos); // '{'
-    size_t expr_count = 0;
-    size_t sem_col_count = 0;
+    bool trailing_semicolon = false;
     ExpressionArray expr_arr;
     init_expr_array(&expr_arr, 0);
 
     for (;;) {
         Token *t = peek(tokens, *ppos, 0);
 
-        if (t->type == TOK_RBRACE)
+        if (t->type == TOK_RBRACE) {
+            consume(tokens, ppos);
             break; // End of the block
+        }
 
-        if (t->type == TOK_LBRACE) {
-            // Recursive inner block
-            Block *inner = create_block();
-            int err = parse_block(tokens, errs, ppos, inner);
+        if (t->type == TOK_EOF) {
+            push_error(errs, t->loc, "unexpected end of block", token_type_to_string(t->type), "'}'", ERR_PARSE);
+            break;
+        }
 
-            if (err) {
-                /* TODO: errro handling + possible synchronization to anchor..*/
-            }
+        expression_array_push(&expr_arr, parse_expression(tokens, errs, ppos, 0));
+        trailing_semicolon = false;
 
-            Expression *blk_expr = create_block_expression(inner);
-            expression_array_push(&expr_arr, blk_expr);
+        Token *after = peek(tokens, *ppos, 0);
 
-            // Between blocks semicolon is not required, so consume if it exists
-            Token *after = peek(tokens, *ppos, 0);
-            if (after->type == TOK_SEMICOLON) {
-                consume(tokens, ppos);
-            }
-        } else {
-            // Just expression
-            expr_count++;
-            Expression *expr = parse_expression(tokens, errs, ppos, 0);
-            expression_array_push(&expr_arr, expr);
-            Token *after = peek(tokens, *ppos, 0);
+        // Semicolon is optional after an expression ending in '}' and before the end of the block
+        if (after->type != TOK_SEMICOLON && after->type != TOK_RBRACE && after->type != TOK_EOF && peek(tokens, *ppos, -1)->type != TOK_RBRACE) {
+            push_error(errs, after->loc, "missing ';' between expressions", token_type_to_string(after->type), "';'", ERR_PARSE);
+            // Try continue after sync
+            panic(tokens, ppos, (TokenType[]) {TOK_SEMICOLON, TOK_RBRACE, TOK_LBRACE}, 3);
+        }
 
-            // Check semicolon. Not required between blocks
-            if (after->type != TOK_RBRACE && after->type != TOK_LBRACE && peek(tokens, *ppos, -1)->type != TOK_RBRACE) {
-                if (after->type == TOK_SEMICOLON) {
-                    sem_col_count++;
-                    consume(tokens, ppos);
-                } else {
-                    push_error(errs, after->loc, "missing ';' between expressions", token_type_to_string(after->type), "';'", ERR_PARSE);
-                    panic(tokens, ppos, (TokenType[]) {TOK_SEMICOLON, TOK_RBRACE, TOK_LBRACE}, 3);
-                    // Try continue after sync
-                    Token *sync = peek(tokens, *ppos, 0);
-
-                    if (sync->type == TOK_SEMICOLON)
-                        consume(tokens, ppos);
-                }
-            }
+        if (peek(tokens, *ppos, 0)->type == TOK_SEMICOLON) {
+            consume(tokens, ppos);
+            trailing_semicolon = true;
         }
     }
 
-    if (expr_arr.size == sem_col_count) {
+    // The value of an empty block, or of a block ending in ';', is unit
+    if (expr_arr.size == 0 || trailing_semicolon) {
         expression_array_push(&expr_arr, create_unit_expression());
     }
 
-    consume(tokens, ppos); // '}'
     out_b->exprs = expr_arr;
 
     return 0;
@@ -271,7 +260,7 @@ static Expression *create_var_decl(char *var_name) {
     expr->kind = EXPR_VAR_DECL;
 
     VariableDecl *var_decl = xcalloc(1, sizeof(*var_decl));
-    var_decl->name = var_name;
+    var_decl->name = xstrdup(var_name);
     expr->as.vardecl = var_decl;
 
     return expr;
@@ -307,7 +296,7 @@ static Expression *create_function_call(void) {
 
 static Expression *parse_function_call(const TokenArray *tokens, ErrorArray *errs, size_t *ppos, char *func_name) {
     Expression *expr = create_function_call();
-    expr->as.fcall->name = func_name;
+    expr->as.fcall->name = xstrdup(func_name);
     Token *t = peek(tokens, *ppos, 0);
 
     if (!t || t->type == TOK_EOF) {
@@ -329,19 +318,20 @@ static Expression *parse_function_call(const TokenArray *tokens, ErrorArray *err
 
         if (arg->kind == EXPR_ERROR) {
             push_error(errs, t->loc, "parsing function arg failed", token_type_to_string(t->type), "expression", ERR_PARSE);
-            size_t pos_before_panic = *ppos;
+            // parse_expression has already consumed at least one token, unless we are at EOF
             panic(tokens, ppos, (TokenType[]) {TOK_COMMA, TOK_RPAREN, TOK_SEMICOLON, TOK_RBRACE, TOK_EOF}, 5);
-
-            if (*ppos == pos_before_panic && t && t->type != TOK_EOF) {
-                (*ppos)++;
-            }
         }
 
         expression_array_push(&expr->as.fcall->args, arg);
 
         t = peek(tokens, *ppos, 0);
 
-        if (!t || t->type == TOK_EOF) {
+        if (t->type == TOK_EOF || t->type == TOK_SEMICOLON || t->type == TOK_RBRACE) {
+            // A failed argument has already been reported
+            if (arg->kind != EXPR_ERROR) {
+                push_error(errs, t->loc, "unexpected end of arg list", token_type_to_string(t->type), "',' or ')'", ERR_PARSE);
+            }
+
             break;
         }
 
@@ -351,9 +341,6 @@ static Expression *parse_function_call(const TokenArray *tokens, ErrorArray *err
         }
         if (t->type == TOK_RPAREN) {
             consume(tokens, ppos);
-            break;
-        }
-        if (t->type == TOK_SEMICOLON || t->type == TOK_RBRACE) {
             break;
         }
 
@@ -379,7 +366,7 @@ static Expression *parse_function_call(const TokenArray *tokens, ErrorArray *err
 static Expression *nud(const TokenArray *tokens, ErrorArray *errs, size_t *ppos, Token *t) {
 
     switch (t->type) {
-        case TOK_INT_LITERAL: return create_int_literal(t->value);
+        case TOK_INT_LITERAL: return create_int_literal(t, errs);
 
         case TOK_BOOL_LITERAL: return create_bool_literal(t->value);
 
@@ -451,6 +438,7 @@ static Expression *nud(const TokenArray *tokens, ErrorArray *errs, size_t *ppos,
             Token *lbrace = peek(tokens, *ppos, 0);
 
             if (lbrace->type == TOK_LBRACE) {
+                consume(tokens, ppos); // '{'
                 parse_block(tokens, errs, ppos, then_block);
             } else {
                 // In AST 'then' is allways a block, even it would contain only one expressions.
@@ -476,6 +464,7 @@ static Expression *nud(const TokenArray *tokens, ErrorArray *errs, size_t *ppos,
                 Token *lbrace = peek(tokens, *ppos, 0);
 
                 if (lbrace->type == TOK_LBRACE) {
+                    consume(tokens, ppos); // '{'
                     parse_block(tokens, errs, ppos, else_block);
                 } else {
                     // In AST 'else' is allways a block, even it would contain only one expressions.
@@ -519,6 +508,7 @@ static Expression *nud(const TokenArray *tokens, ErrorArray *errs, size_t *ppos,
             Token *lbrace = peek(tokens, *ppos, 0);
 
             if (lbrace->type == TOK_LBRACE) {
+                consume(tokens, ppos); // '{'
                 parse_block(tokens, errs, ppos, do_block);
             } else {
                 Expression *doexpr = parse_expression(tokens, errs, ppos, 0);
@@ -531,6 +521,13 @@ static Expression *nud(const TokenArray *tokens, ErrorArray *errs, size_t *ppos,
             Expression *while_expression = create_while_expression(while_cond, do_block);
 
             return while_expression;
+        }
+
+        case TOK_LBRACE: {
+            Block *block = create_block();
+            parse_block(tokens, errs, ppos, block);
+
+            return create_block_expression(block);
         }
 
         case TOK_VAR: return parse_var_decl(tokens, errs, ppos);
@@ -558,13 +555,27 @@ Expression *led(const TokenArray *tokens, ErrorArray *errs, Token *t, size_t *pp
         case TOK_EQ: op = "=="; break;
         case TOK_NEQ: op = "!="; break;
         case TOK_ASSIGN: op = "="; break;
+        case TOK_AND: op = "and"; break;
+        case TOK_OR: op = "or"; break;
         default: {
-            push_error(errs, t->loc, "invalid infix operator", t->value, "Valid ops: ('+', '-','*','/','%','<','>', '=','>=','==','!=','=')", ERR_PARSE);
+            push_error(errs, t->loc, "invalid infix operator", t->value, "Valid ops: ('+', '-','*','/','%','<','>', '=','>=','==','!=','=','and','or')", ERR_PARSE);
             return create_error_expr();
         }
     }
 
+    // Consume operator
+    consume(tokens, ppos);
+
     int bp = get_binding_power(t->type);
+
+    // Assignment is right-associative
+    if (t->type == TOK_ASSIGN) {
+        bp--;
+
+        if (left->kind != EXPR_IDENTIFIER && left->kind != EXPR_ERROR) {
+            push_error(errs, t->loc, "invalid assignment target", token_type_to_string(t->type), "identifier before '='", ERR_PARSE);
+        }
+    }
 
     Expression *right = parse_expression(tokens, errs, ppos, bp);
 
@@ -599,11 +610,7 @@ static Expression *parse_var_decl(const TokenArray *tokens, ErrorArray *errs, si
 
     if (t->type != TOK_IDENTIFIER) {
         push_error(errs, t->loc, "expected identifier", token_type_to_string(t->type), "identifier", ERR_PARSE);
-        panic(tokens, ppos, (TokenType[]) {TOK_SEMICOLON, TOK_EOF}, 2);
-
-        if (peek(tokens, *ppos, 0)->type == TOK_SEMICOLON) {
-            consume(tokens, ppos);
-        }
+        panic(tokens, ppos, (TokenType[]) {TOK_SEMICOLON, TOK_RBRACE, TOK_EOF}, 3);
 
         return create_error_expr();
     }
@@ -614,13 +621,26 @@ static Expression *parse_var_decl(const TokenArray *tokens, ErrorArray *errs, si
 
     t = peek(tokens, *ppos, 0);
 
+    // Optional type annotation
+    if (t->type == TOK_COLON) {
+        consume(tokens, ppos);
+        t = peek(tokens, *ppos, 0);
+
+        if (t->type != TOK_TYPE) {
+            push_error(errs, t->loc, "expected type after ':'", token_type_to_string(t->type), "type", ERR_PARSE);
+            panic(tokens, ppos, (TokenType[]) {TOK_SEMICOLON, TOK_RBRACE, TOK_EOF}, 3);
+
+            return create_error_expr();
+        }
+
+        var_decl->as.vardecl->type_name = xstrdup(t->value);
+        consume(tokens, ppos);
+        t = peek(tokens, *ppos, 0);
+    }
+
     if (t->type != TOK_ASSIGN) {
         push_error(errs, t->loc, "expected '=' after variable declaration", token_type_to_string(t->type), "'='", ERR_PARSE);
-        panic(tokens, ppos, (TokenType[]) {TOK_SEMICOLON, TOK_EOF}, 2);
-
-        if (peek(tokens, *ppos, 0)->type == TOK_SEMICOLON) {
-            consume(tokens, ppos);
-        }
+        panic(tokens, ppos, (TokenType[]) {TOK_SEMICOLON, TOK_RBRACE, TOK_EOF}, 3);
 
         return create_error_expr();
     }
@@ -642,45 +662,19 @@ Expression *parse(TokenArray *tokens, ErrorArray *errs) {
     init_expr_array(&top_level_expr_arr, 2);
 
     while (peek(tokens, pos, 0)->type != TOK_EOF) {
+        expression_array_push(&top_level_expr_arr, parse_expression(tokens, errs, &pos, 0));
+
         Token *t = peek(tokens, pos, 0);
 
-        // Parse blocks
-        if (t->type == TOK_LBRACE) {
-            while (peek(tokens, pos, 0)->type == TOK_LBRACE) {
-                Block *block = create_block();
-                parse_block(tokens, errs, &pos, block);
-                expression_array_push(&top_level_expr_arr, create_block_expression(block));
-                // If we are at the end of top level expressions, check if last token was semicolon
-                if (peek(tokens, pos, 0)->type == TOK_SEMICOLON) {
-                    consume(tokens, &pos);
-                    expression_array_push(&top_level_expr_arr, create_unit_expression());
-                }
-            }
-        }
+        if (t->type == TOK_SEMICOLON) {
+            consume(tokens, &pos);
 
-        t = peek(tokens, pos, 0);
-
-        if (t->type != TOK_EOF) {
-            Expression *expr = parse_expression(tokens, errs, &pos, 0);
-            expression_array_push(&top_level_expr_arr, expr);
-            t = peek(tokens, pos, 0);
-            bool is_semicolon = false;
-
-            if (t->type != TOK_EOF && t->type != TOK_SEMICOLON && peek(tokens, pos, -1)->type != TOK_RBRACE) {
-                push_error(errs, t->loc, "expected semicolon", t->value, "';'", ERR_PARSE);
-            }
-
-            // Source contains multiple top-level expressions.
-            if (t->type == TOK_SEMICOLON) {
-                is_semicolon = true;
-                consume(tokens, &pos);
-            }
-
-            if (peek(tokens, pos, 0)->type == TOK_EOF && is_semicolon) {
+            // Program ending in ';' has the value unit
+            if (peek(tokens, pos, 0)->type == TOK_EOF) {
                 expression_array_push(&top_level_expr_arr, create_unit_expression());
             }
-
-            is_semicolon = false;
+        } else if (t->type != TOK_EOF && peek(tokens, pos, -1)->type != TOK_RBRACE) {
+            push_error(errs, t->loc, "expected semicolon", t->value, "';'", ERR_PARSE);
         }
     }
 
@@ -689,17 +683,8 @@ Expression *parse(TokenArray *tokens, ErrorArray *errs) {
         top_level_block->exprs = top_level_expr_arr;
         top_level_expr = create_block_expression(top_level_block);
         top_level_expr->kind = EXPR_BLOCK;
-        ast_print_jsonln(top_level_expr, true);
-
-        if (errs) {
-            ast_print_errors_json(errs, stdout, true);
-        }
-
     } else {
         top_level_expr = top_level_expr_arr.data[0];
-        ast_print_jsonln(top_level_expr_arr.data[0], true);
-        if (errs)
-            ast_print_errors_json(errs, stdout, true);
     }
 
     return top_level_expr;

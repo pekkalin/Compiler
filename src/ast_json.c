@@ -224,6 +224,11 @@ static void print_vardecl_json(const VariableDecl *v, FILE *out, int ind, bool p
     fputs("\"type\":\"VarDecl\",\"name\":", out);
     print_esc_str(out, v && v->name ? v->name : "(null)");
 
+    if (v && v->type_name) {
+        fputs(",\"declared_type\":", out);
+        print_esc_str(out, v->type_name);
+    }
+
     if (v && v->initzr) {
         fputc(',', out);
 
@@ -273,8 +278,7 @@ static void print_expr_json(const Expression *e, FILE *out, int ind, bool pretty
 
         case EXPR_ERROR:
             fputc('{', out);
-            fputs("\"type\":\"Error\",\"value\":", out);
-            // print_esc_str(out, (e->as. && e->as.ident->name) ? e->as.ident->name : "(null)");
+            fputs("\"type\":\"Error\"", out);
             fputc('}', out);
 
             break;

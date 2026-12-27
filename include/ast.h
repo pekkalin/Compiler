@@ -112,8 +112,8 @@ typedef struct FunctionCall {
 
 typedef struct VariableDecl {
     char *name;
+    char *type_name; // Declared type, NULL if omitted
     Expression *initzr;
-
 } VariableDecl;
 
 struct Expression {

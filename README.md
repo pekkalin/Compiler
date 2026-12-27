@@ -54,11 +54,20 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 cmake --build build --parallel
 ```
 
-### Run the program
+### Run a program
 
 ```bash
-./build/app
+./build/app examples/collatz.txt
 ```
+
+The program's input (`read_int`) is read from stdin. Use `--ast` to print the
+syntax tree as JSON instead of running the program:
+
+```bash
+./build/app --ast examples/collatz.txt
+```
+
+The exit code is 0 on success, 1 on a syntax or runtime error and 2 on wrong usage.
 
 ### Run the tests
 
@@ -66,10 +75,11 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-You can also run the test binary directly:
+You can also run the test binaries directly:
 
 ```bash
-./build/unit_tests
+./build/tests/unit_tests
+./build/tests/interpreter_tests
 ```
 
 ---
@@ -90,9 +100,9 @@ CC=/opt/homebrew/opt/llvm/bin/clang cmake -S . -B build
 | ------------------ | ---------------------------------------------- |
 | Configure project  | `cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug` |
 | Build project      | `cmake --build build --parallel`               |
-| Run program        | `./build/app`                                  |
+| Run program        | `./build/app examples/collatz.txt`             |
 | Run all tests      | `ctest --test-dir build --output-on-failure`   |
-| Run test binary    | `./build/unit_tests`                           |
+| Run test binary    | `./build/tests/unit_tests`                     |
 | Clean build folder | `rm -rf build`                                 |
 
 ---
