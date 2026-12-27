@@ -107,3 +107,7 @@ CC=/opt/homebrew/opt/llvm/bin/clang cmake -S . -B build
 | Clean build folder | `rm -rf build`                                 |
 
 ---
+
+## License
+
+[MIT](LICENSE)
